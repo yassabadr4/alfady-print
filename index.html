@@ -3141,7 +3141,12 @@ function migrate(d) {
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
-  if (!d.settings.sync || !d.settings.sync.url) d.settings.sync = { url: DEFAULT_SYNC.url, key: DEFAULT_SYNC.key };
+  if (!d.settings.sync) d.settings.sync = { url: DEFAULT_SYNC.url, key: DEFAULT_SYNC.key };
+  // one-time: devices that were already syncing are stopped until Yassa decides on protection
+  if (d.settings.sync.url && !d.settings.syncPaused) {
+    d.settings.sync.url = '';
+    d.settings.syncPaused = true;
+  }
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
   if (!d.settings.nextItemSerial) d.settings.nextItemSerial = 25420;
   (d.team || []).forEach(function (u) {
@@ -4811,6 +4816,7 @@ function handleAct(act, el, ev) {
     }
     case 'sync-save': {
       db.settings.sync = { url: val('s-sync-url').trim(), key: val('s-sync-key').trim() };
+      db.settings.syncPaused = !!db.settings.sync.url;
       saveLocal(); render();
       toast(syncOn() ? 'المزامنة اتفعّلت' : 'المزامنة مقفولة');
       if (syncOn()) syncPull();
