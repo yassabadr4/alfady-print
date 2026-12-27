@@ -2959,7 +2959,7 @@ var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
-var SYNC_URL = 'https://script.google.com/macros/s/AKfycbxiQQCOEK__yEMN6jhbS5HKLeEz3PH1c1m5onx9fP5ONLUi9nbz_3F_rECcGtq4Q6My/exec';
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx_G2i-lg-wHHtUT3tQGAAp1xEn_Zke4Qtk2HGVJt1fl-6sJzfSl8oeYhfPqb8gvbdm/exec';
 var TOKEN_KEY = 'alfady.token';
 var auth = { token: '', user: null, accounts: -1 };
 function api(action, extra) {
@@ -3201,7 +3201,7 @@ function migrate(d) {
   if (d.settings.sessionId && !(d.team || []).filter(function (u) { return u.id === d.settings.sessionId; })[0]) {
     d.settings.sessionId = '';
   }
-  d.orders.forEach(function (o) { if (!o.events) o.events = []; });
+  d.orders.forEach(function (o) { if (!o.events) o.events = []; if (!o.pub) o.pub = pubTok(); });
   return d;
 }
 function load() {
@@ -3270,7 +3270,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1820';
+var BUILD_STAMP = 'v2026-12-27-1835';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3399,6 +3399,8 @@ function audit(order, text) {
 }
 
 /* ------------------------------- واتساب --------------------------------- */
+function pubTok() { return Math.random().toString(36).slice(2, 8) + Math.random().toString(36).slice(2, 8); }
+function statusURL(o) { return location.origin + location.pathname + '#/status/' + o.id + '/' + (o.pub || ''); }
 function waPhone(p) {
   var d = String(p || '').replace(/\D/g, '');
   if (!d) return '';
@@ -3421,7 +3423,7 @@ function slipText(o) {
     (ready ? 'الشغل جاهز للاستلام ✅\n' : '') +
     'طلبية رقم: ' + o.no + '\nالتاريخ: ' + dmy(o.date) + '\nالعميل: ' + c.name + '\n\n' +
     lines + '\n\nالإجمالي: ' + money(total) + '\nالعربون: ' + money(dep) + '\nالباقي: ' + money(Math.max(0, total - dep)) +
-    '\n\nمتابعة الطلبية: ' + orderURL(o));
+    '\n\nمتابعة الطلبية: ' + statusURL(o));
 }
 function readyMsg(o, line) {
   var c = cust(o.customerId);
@@ -3438,34 +3440,7 @@ function readyMsg(o, line) {
     (allDone ? 'طلبيتك جاهزة للاستلام ✅' : 'جزء من طلبيتك جاهز ✅') + '\n' +
     'طلبية رقم: ' + o.no + '\n' + body + '\n' +
     (rem > 0 ? 'الباقي: ' + money(rem) : 'مدفوعة بالكامل') + '\n' +
-    'متابعة الطلبية: ' + orderURL(o);
-}
-// هل الطلبية في خطر إنها تتأخر؟ بنقارن الوقت الباقي لميعاد التسليم
-// بمجموع مهل المراحل اللي لسه عليها (نفس مهل التنبيه في الإعدادات).
-function dueInfo(o) {
-  if (!o || !o.due) return null;
-  var due = new Date(o.due).getTime();
-  if (!isFinite(due)) return null;
-  var openL = o.lines.filter(function (l) { return !l.done; });
-  if (!openL.length) return { due: due, hours: (due - Date.now()) / 3600000, need: 0, late: false, closed: true, open: 0 };
-  var need = 0;
-  openL.forEach(function (l) {
-    var per = 0;
-    for (var i = (l.stageIdx || 0); i < l.plan.length; i++) per += stuckHours(l.plan[i]);
-    if (per > need) need = per;
-  });
-  var hours = (due - Date.now()) / 3600000;
-  return { due: due, hours: hours, need: need, late: hours < 0, risk: (hours >= 0 && hours < need), closed: false, open: openL.length };
-}
-function dueText(o) {
-  var di = dueInfo(o);
-  if (!di) return '';
-  var d = new Date(di.due);
-  var s = pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-  if (di.closed) return 'التسليم كان: ' + s;
-  if (di.late) return 'متأخر عن ميعاد التسليم (' + s + ')';
-  if (di.risk) return 'ميعاد التسليم ' + s + ' — في خطر إنه يتأخر (محتاج حوالي ' + Math.round(di.need) + ' ساعة)';
-  return 'التسليم المتوقع ' + s;
+    'متابعة الطلبية: ' + statusURL(o);
 }
 function waLink(o, customText) {
   var c = cust(o.customerId);
@@ -3614,7 +3589,13 @@ function render() {
     case 'items': body = viewItems(); break;
     case 'team': body = viewTeam(); break;
     case 'settings': body = viewSettings(); break;
+    case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
+  }
+  if (route.name === 'status') {
+    document.getElementById('app').innerHTML = '<main class="page">' + body + '</main>';
+    loadStatus(route.id, route.sub);
+    return;
   }
   if (!auth.user) {
     document.getElementById('app').innerHTML = loginHTML(loginErr);
@@ -3632,6 +3613,41 @@ function render() {
     });
   });
   window.scrollTo(0, 0);
+}
+var statusData = {};
+function loadStatus(id, tok) {
+  var k = id + '|' + tok;
+  if (statusData[k]) return;
+  statusData[k] = { loading: true };
+  fetch(SYNC_URL, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'status', id: id, tok: tok })
+  }).then(function (r) { return r.json(); })
+    .then(function (res) { statusData[k] = res || { ok: false }; if (route.name === 'status') render(); })
+    .catch(function () { statusData[k] = { ok: false }; if (route.name === 'status') render(); });
+}
+function viewStatus(id, tok) {
+  var d = statusData[id + '|' + tok];
+  if (!d || d.loading) return '<div class="card"><div class="card-body empty">بنجيب حالة الطلبية…</div></div>';
+  if (!d.ok || !d.status) return '<div class="card"><div class="card-body empty">الرابط ده مش صالح، أو الطلبية اتشالت.</div></div>';
+  var s = d.status;
+  var rows = (s.items || []).map(function (it) {
+    return '<div class="srow"><span class="srow-name">' + esc(it.name) + ' <i>' + money(it.qty) + '</i></span>' +
+      '<span class="badge ' + (it.done ? 'green' : 'teal') + '">' + esc(it.done ? 'خلص' : (it.stage || '')) + '</span></div>';
+  }).join('');
+  return '<div class="card"><div class="card-body">' +
+      '<div class="page-head"><div><h1>طلبية ' + esc(s.no) + '</h1>' +
+        '<div class="sub">' + esc(s.shop || '') + ' · ' + dmy(s.date) + '</div></div>' +
+        '<div class="grow"></div><span class="badge ' + (s.done ? 'green' : 'teal') + '">' + (s.done ? 'جاهزة' : 'شغّالة') + '</span></div>' +
+      (s.due ? '<div class="note">التسليم المتوقع: ' + esc(s.due) + '</div>' : '') +
+      '<div class="stage-list">' + (rows || '<div class="empty">مفيش أصناف</div>') + '</div>' +
+      '<div class="money-strip" style="margin-top:12px">' +
+        '<div><b>' + money(s.total) + '</b><span>الإجمالي</span></div>' +
+        '<div><b>' + money(s.deposit) + '</b><span>المدفوع</span></div>' +
+        '<div><b>' + money(s.remaining) + '</b><span>الباقي</span></div>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:10px">الحالة بتتحدّث لوحدها أول ما تفتح الرابط تاني. لو محتاج حاجة كلّم ' + esc(s.shop || 'المحل') + '.</div>' +
+    '</div></div>';
 }
 function val(id) { var el = document.getElementById(id); return el ? String(el.value || '') : ''; }
 
@@ -3731,7 +3747,7 @@ function viewOrders() {
 
 /* ------------------------------ طلبية جديدة ------------------------------ */
 var draft = null;
-function newDraft() { return { date: todayISO(), customerText: '', note: '', deposit: '', lines: [], rush: false, due: '' }; }
+function newDraft() { return { date: todayISO(), customerText: '', note: '', deposit: '', lines: [], rush: false }; }
 function loadDraft() {
   try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { draft = null; }
   if (!draft || !draft.lines) draft = newDraft();
@@ -3850,7 +3866,6 @@ function viewNewOrder() {
           '<input id="d-customer" list="dl-customers" autocomplete="off" placeholder="اكتب كود أو اسم العميل أو الموبايل" value="' + esc(draft.customerText) + '" data-act="d-customer"></label>' +
         '<label class="fld"><span>التاريخ</span><input id="d-date" type="date" value="' + esc(draft.date) + '"></label>' +
         '<label class="fld"><span>العربون</span><input id="d-deposit" type="number" step="any" min="0" inputmode="decimal" value="' + esc(draft.deposit) + '"></label>' +
-        '<label class="fld"><span>التسليم المتوقع</span><input id="d-due" type="datetime-local" value="' + esc(draft.due || '') + '"></label>' +
         '<label class="fld"><span>مستعجل؟</span><select id="d-rush">' +
           '<option value="">عادي</option>' +
           '<option value="1"' + (draft.rush ? ' selected' : '') + '>مستعجل — يسبق الطابور</option>' +
@@ -3908,14 +3923,12 @@ function viewOrder(id) {
       '<button class="btn" data-act="wa-slip" data-id="' + o.id + '">واتساب العميل</button>' +
       '<button class="btn" data-act="dep-edit" data-id="' + o.id + '">العربون</button>' +
       '<button class="btn" data-act="order-rush" data-id="' + o.id + '">' + (o.rush ? 'شيل الاستعجال' : 'مستعجل') + '</button>' +
-      '<button class="btn" data-act="order-due" data-id="' + o.id + '">ميعاد التسليم</button>' +
       (ready ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">بلّغ إنه جاهز</button>' : '') +
       '<button class="btn ' + (o.stopped ? 'gold' : 'danger') + '" data-act="order-stop" data-id="' + o.id + '">' +
         (o.stopped ? 'تشغيل الطلبية' : 'وقف الطلبية') + '</button>' +
     '</div>' +
     (o.stopped ? '<div class="note red">الطلبية موقوفة — مش بتظهر في طابور المراحل.</div>' : '') +
     (o.rush ? '<div class="note rush-note">طلبية مستعجلة — بتظهر أول الطابور وباللون الأحمر.</div>' : '') +
-    (o.due ? '<div class="note ' + ((dueInfo(o) || {}).late || (dueInfo(o) || {}).risk ? 'red' : '') + '">' + esc(dueText(o)) + '</div>' : '') +
     '<div class="money-strip">' +
       '<div><b>' + money(total) + '</b><span>الإجمالي</span></div>' +
       '<div><b>' + money(dep) + '</b><span>العربون</span></div>' +
@@ -3994,7 +4007,6 @@ function viewStage(key) {
         '<div class="qmain">' +
           '<b>' + esc(l.itemName) + '</b>' +
           '<i>' + (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
-          (o.due ? '<i class="' + (((dueInfo(o)||{}).late || (dueInfo(o)||{}).risk) ? 'due-warn' : '') + '">' + esc(dueText(o)) + '</i>' : '') +
         '</div>' +
         '<div class="qage' + (late ? ' over' : '') + '">' + age + '</div>' +
       '</div>' +
@@ -4818,7 +4830,7 @@ function clearLineForm() {
 }
 function syncDraftHeader() {
   if (!draft) return;
-  ['d-customer|customerText', 'd-date|date', 'd-deposit|deposit', 'd-note|note', 'd-due|due'].forEach(function (p) {
+  ['d-customer|customerText', 'd-date|date', 'd-deposit|deposit', 'd-note|note'].forEach(function (p) {
     var parts = p.split('|'), el = document.getElementById(parts[0]);
     if (el) draft[parts[1]] = el.value;
   });
@@ -4854,7 +4866,7 @@ function handleAct(act, el, ev) {
       var o = {
         id: uid('o-'), no: nextOrderNo(), date: draft.date || todayISO(), customerId: c.id,
         note: draft.note || '', deposit: num(draft.deposit), stopped: false,
-        rush: !!draft.rush, due: draft.due || '',
+        rush: !!draft.rush, pub: pubTok(),
         createdBy: userName(), createdAt: Date.now(), lines: draft.lines,
         events: [{ at: Date.now(), by: userName(), text: 'فتح الطلبية' }]
       };
@@ -5006,23 +5018,6 @@ function handleAct(act, el, ev) {
       oru.rush = !oru.rush;
       audit(oru, oru.rush ? 'اتعلّمت مستعجل' : 'اتشال عنها الاستعجال');
       save(); render(); toast(oru.rush ? 'الطلبية بقت مستعجلة' : 'الطلبية بقت عادية');
-      break;
-    }
-    case 'order-due': {
-      var ord2 = byId(db.orders, id); if (!ord2) return;
-      openModal('ميعاد التسليم — طلبية ' + ord2.no,
-        '<div class="entry-grid"><label class="fld wide"><span>التسليم المتوقع</span>' +
-        '<input id="due-val" type="datetime-local" value="' + esc(ord2.due || '') + '"></label></div>' +
-        '<div class="hint" style="margin-top:8px">لو الميعاد قرب والمراحل لسه عليها شغل، الطلبية هتظهر بتحذير أحمر.</div>',
-        '<button class="btn primary" data-act="order-due-save" data-id="' + ord2.id + '">حفظ</button>' +
-        '<button class="btn" data-act="modal-close">إلغاء</button>');
-      break;
-    }
-    case 'order-due-save': {
-      var od3 = byId(db.orders, id); if (!od3) return;
-      od3.due = val('due-val');
-      audit(od3, 'ميعاد التسليم: ' + (od3.due || 'اتشال'));
-      save(); closeModal(); render(); toast('اتحفظ الميعاد');
       break;
     }
     case 'wa-ready': {
