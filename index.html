@@ -4129,6 +4129,7 @@ function viewTypes() {
 }
 
 var acctList = null;
+var acctSeq = 0;
 var createdAccounts = [];
 var AR2LAT = {'ا':'a','أ':'a','إ':'a','آ':'a','ب':'b','ت':'t','ث':'th','ج':'g','ح':'h','خ':'kh','د':'d','ذ':'z','ر':'r','ز':'z','س':'s','ش':'sh','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'k','ك':'k','ل':'l','م':'m','ن':'n','ه':'h','و':'o','ي':'y','ى':'a','ة':'a','ئ':'e','ؤ':'o','ء':'',' ':'','-':'','_':''};
 function latinName(nm) {
@@ -4145,10 +4146,12 @@ function randPass() {
   return p;
 }
 function loadAccounts(then) {
+  var seq = ++acctSeq;
   api('users.list').then(function (r) {
+    if (seq !== acctSeq) return;              // a newer load already answered
     acctList = (r && r.ok) ? r.users : [];
     if (then) then();
-  }).catch(function () { acctList = []; if (then) then(); });
+  }).catch(function () { if (seq === acctSeq) { acctList = []; if (then) then(); } });
 }
 function viewTeam() {
   if (!isManager()) return '<div class="card"><div class="card-body empty">الحسابات بتتظبط من المدير بس</div></div>';
@@ -4917,7 +4920,7 @@ function handleAct(act, el, ev) {
       createdAccounts = [];
       var queue = todo.slice();
       (function nextOne() {
-        if (!queue.length) { acctList = null; render(); toast('اتعملت ' + createdAccounts.length + ' حسابات'); return; }
+        if (!queue.length) { loadAccounts(function () { render(); toast('اتعملت ' + createdAccounts.length + ' حسابات'); }); return; }
         var u = queue.shift();
         var base = latinName(u.name), un = base, n = 2;
         while ((acctList || []).some(function (x) { return x.username === un; }) || createdAccounts.some(function (x) { return x.username === un; })) { un = base + (n++); }
