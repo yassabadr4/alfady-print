@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2550';
+var BUILD_STAMP = 'v2026-12-27-2560';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1204,7 +1204,7 @@ function orderState(o) {
 }
 
 /* -------------------------------- الطلبيات ------------------------------- */
-var ordersFilter = { q: '', state: 'all', imp: 'real' };
+var ordersFilter = { q: '', state: 'all', imp: 'real', mode: 'orders' };
 function isImported(o) { return (String(o.id || '').indexOf('o-imp-') === 0) || o.createdBy === 'استيراد'; }
 
 function mineOnly(o) {
@@ -1214,6 +1214,56 @@ function mineOnly(o) {
     return (o.lines || []).some(function (l) { return (l.designer || '') === v; });
   }
   return (o.lines || []).some(lineMine);
+}
+function viewOrdersLines(visible, realN, impN) {
+  var rows = [];
+  visible.forEach(function (o) {
+    var c = cust(o.customerId);
+    o.lines.forEach(function (l) {
+      rows.push({ o: o, l: l, c: c });
+    });
+  });
+  var shown = rows.slice(0, 300);
+  var html = shown.map(function (r) {
+    var l = r.l, o = r.o, c = r.c;
+    var lt = lineTotal(l);
+    return '<tr>' +
+      '<td><a class="olink" href="#/order/' + o.id + '">' + o.no + '</a></td>' +
+      '<td class="mono">' + dmy(o.date) + '</td>' +
+      '<td class="mono">' + esc(String(c.code || '').replace('C-', '')) + '</td>' +
+      '<td>' + esc(c.name) + '</td>' +
+      '<td class="num mono">' + esc(l.serial || '') + '</td>' +
+      '<td class="mono">' + esc(c.phone || '—') + '</td>' +
+      '<td class="mono">' + esc(c.mobile || '—') + '</td>' +
+      '<td>' + esc(l.itemName) + '</td>' +
+      '<td class="num">' + money(l.qty) + '</td>' +
+      '<td class="num">' + (lt == null ? '<span class="unpriced">بدون سعر</span>' : money(lt)) + '</td>' +
+      '<td>' + esc(l.note || l.desc || '') + '</td>' +
+      '<td>' + (o.stopped ? '<span class="badge red">موقوف</span>' : (l.done ? '<span class="badge green">خلص</span>' : '<span class="badge teal">شغّال</span>')) + '</td>' +
+      '<td><a class="icon-btn" href="#/print/' + o.id + '" title="طباعة" aria-label="طباعة">' +
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 17h10v4H7z"/></svg></a></td>' +
+      '</tr>';
+  }).join('');
+  return '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' +
+      (isManager() ? (realN + ' طلبية' + (impN ? ' · ' + impN + ' مستوردة' : '')) : (visible.length + ' طلبية فيها شغلك بس')) +
+      ' · ' + rows.length + ' سطر</div></div>' +
+      '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
+    '<div class="filters">' +
+      '<button class="chip" data-act="orders-mode" data-id="orders">طلبيات</button>' +
+      '<button class="chip on" data-act="orders-mode" data-id="lines">سطور</button>' +
+    '</div>' +
+    '<div class="filters">' +
+      ['all:الكل', 'open:شغّالة', 'done:خلصت', 'stopped:موقوفة'].map(function (x) {
+        var k = x.split(':')[0], t = x.split(':')[1];
+        return '<button class="chip ' + (ordersFilter.state === k ? 'on' : '') + '" data-act="orders-filter" data-id="' + k + '">' + t + '</button>';
+      }).join('') +
+    '</div>' +
+    '<div class="searchbox"><input id="orders-q" placeholder="رقم الطلبية أو اسم العميل أو الموبايل" value="' + esc(ordersFilter.q) + '" data-act="orders-search"></div>' +
+    '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl movetbl" id="orders-lines-tbl">' +
+      '<thead><tr><th>الطلبية</th><th>التاريخ</th><th>رقم العميل</th><th>الاسم</th><th>رقم الصنف</th><th>تليفون</th><th>موبيل</th><th>الصنف</th><th>الكمية</th><th>الإجمالي</th><th>ملاحظات</th><th>الحالة</th><th></th></tr></thead>' +
+      '<tbody>' + (html || '<tr><td colspan="13" class="empty">مفيش سطور</td></tr>') + '</tbody></table></div>' +
+      (rows.length > shown.length ? '<div class="hint" style="margin-top:8px">بيتعرض ' + shown.length + ' من ' + rows.length + ' — استخدم البحث</div>' : '') +
+    '</div></div>';
 }
 function viewOrders() {
   if (!isManager()) ordersFilter.imp = 'all';
@@ -1238,6 +1288,7 @@ function viewOrders() {
     }
     return true;
   });
+  if (ordersFilter.mode === 'lines') return viewOrdersLines(visible, realN, impN);
   var shown = visible.slice(0, 200);
   var rows = shown.map(function (o) {
     var c = cust(o.customerId);
@@ -1258,6 +1309,10 @@ function viewOrders() {
             : (realN + ' طلبية' + (impN ? ' · ' + impN + ' مستوردة من الميزان في تاب لوحدها' : '')))
         : (all.length + ' طلبية فيها شغلك بس')) + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
+    '<div class="filters">' +
+      '<button class="chip ' + (ordersFilter.mode === 'orders' ? 'on' : '') + '" data-act="orders-mode" data-id="orders">طلبيات</button>' +
+      '<button class="chip ' + (ordersFilter.mode === 'lines' ? 'on' : '') + '" data-act="orders-mode" data-id="lines">سطور</button>' +
+    '</div>' +
     '<div class="filters">' +
       ['all:الكل', 'open:شغّالة', 'done:خلصت', 'stopped:موقوفة'].map(function (x) {
         var k = x.split(':')[0], t = x.split(':')[1];
@@ -2775,6 +2830,7 @@ function handleAct(act, el, ev) {
 
     case 'orders-filter': ordersFilter.state = id; render(); break;
     case 'orders-imp': ordersFilter.imp = id; render(); break;
+    case 'orders-mode': ordersFilter.mode = id; render(); break;
 
     case 'draft-add-line': {
       syncDraftHeader();
