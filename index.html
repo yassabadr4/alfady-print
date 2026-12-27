@@ -584,8 +584,8 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   .phead{flex-wrap:wrap;gap:8px}
   .phead-shop{flex:1 1 100%}
   .phead .shop{font-size:17px}
-  .phead-qr{width:64px}
-  .phead-qr svg{width:64px;height:64px}
+  .phead-qr{width:96px}
+  .phead-qr svg{width:96px;height:96px}
   .phead .no{text-align:right;flex:1 1 auto;min-width:0}
   .phead .no b{font-size:16px}
   .pmeta{gap:6px 14px;font-size:12.5px}
@@ -3315,7 +3315,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1930';
+var BUILD_STAMP = 'v2026-12-27-1940';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4605,7 +4605,7 @@ function qrSVG(text, size) {
     var qr = qrcode(0, 'M');
     qr.addData(text);
     qr.make();
-    return qr.createSvgTag({ cellSize: size || 3, margin: 0, scalable: true });
+    return qr.createSvgTag({ cellSize: size || 3, margin: 4, scalable: true });
   } catch (e) { return ''; }
 }
 
