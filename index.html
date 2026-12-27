@@ -3471,27 +3471,17 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2380';
+var BUILD_STAMP = 'v2026-12-27-2390';
 function loginHTML(err) {
-  var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
   return '<div class="login">' +
     '<div class="login-head"><span class="brand-mark">ف</span><div><b>' + esc(db.settings.shop) + '</b>' +
-      '<i>' + (setup ? 'أول مرة — اعمل حساب المدير' : 'تسجيل الدخول') + '</i></div></div>' +
-    (setup
-      ? '<div class="hint" style="margin-bottom:10px">مفيش حسابات على السيرفر لسه. اعمل حساب المدير (صاحب المحل): الاسم واسم المستخدم وكلمة سر. الحسابات بتتحفظ على السيرفر مش على الجهاز.</div>' +
-        '<label class="fld"><span>الاسم</span><input id="lg-name" autocomplete="off" placeholder="اسمك" value="' + esc(authForm.name) + '"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username" value="' + esc(authForm.user) + '"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل" value="' + esc(authForm.pass) + '"></label>' +
-        '<div class="login-pin"><button class="btn primary" data-act="setup-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتعمل الحساب…' : 'اعمل الحساب وادخل') + '</button></div>'
-      : '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username" value="' + esc(authForm.user) + '"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••" value="' + esc(authForm.pass) + '"></label>' +
-        '<div class="login-pin"><button class="btn primary" data-act="login-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتم الدخول…' : 'دخول') + '</button></div>') +
+      '<i>تسجيل الدخول</i></div></div>' +
+    '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username" value="' + esc(authForm.user) + '"></label>' +
+    '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••" value="' + esc(authForm.pass) + '"></label>' +
+    '<div class="login-pin"><button class="btn primary" data-act="login-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتم الدخول…' : 'دخول') + '</button></div>' +
     (err ? '<div class="err" style="margin-top:10px;background:#fdecea;border:1px solid #f5c2bd;border-radius:10px;padding:10px">' + esc(err) + '</div>' : '') +
-    (setup
-      ? '<button class="btn" style="margin-top:14px;width:100%" data-act="show-login">عندي حساب بالفعل — دخول</button>'
-      : '<button class="btn" style="margin-top:14px;width:100%" data-act="show-setup">أول مرة في النظام؟ اعمل حساب المدير</button>') +
-    '<div class="hint" style="margin-top:12px;font-size:12px">لو مش معاك حساب، كلّم مدير المحل يعملك واحد.</div>' +
+    '<div class="hint" style="margin-top:14px;font-size:12px">لو مش معاك حساب، كلّم مدير المحل يعملك واحد.</div>' +
     '<div class="hint" style="margin-top:6px;font-size:10.5px;color:#b8b1a6">' + BUILD_STAMP + '</div>' +
     '</div>';
 }
@@ -5936,6 +5926,9 @@ function handleAct(act, el, ev) {
     case 'show-setup': captureAuthForm(); authShowSetup = true; loginErr = ''; render(); break;
     case 'show-login': captureAuthForm(); authShowSetup = false; loginErr = ''; render(); break;
     case 'setup-go': {
+      loginErr = 'الحسابات بتتعمل من المدير بس.';
+      render(); return;
+      /* eslint-disable no-unreachable */
       if (authBusy) return;
       captureAuthForm();
       var sn = val('lg-name').trim(), su = val('lg-user').trim().toLowerCase(), sp = val('lg-pass');
