@@ -635,6 +635,7 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .prow-no{color:var(--muted);font-size:11.5px;width:34px;text-align:center}
 @media (max-width:520px){.prow-in{width:126px}}
 .qmain .planline{display:block;margin-top:4px;font-size:12px;color:var(--muted);font-style:normal}
+.tickdone{font-size:11px;color:var(--ok);background:#eaf4ec;border-radius:999px;padding:1px 7px;margin-inline-start:6px}
 
 </style>
 </head>
@@ -3470,7 +3471,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2360';
+var BUILD_STAMP = 'v2026-12-27-2370';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4225,6 +4226,7 @@ function linesListHTML(lines, opts) {
       '<td class="plan-cell">' + plan + '</td>' +
       '<td class="actions">' +
         (opts.actions === false ? '' :
+          (isManager() ? '<button class="btn sm" data-act="line-edit" data-id="' + l.id + '">تعديل</button>' : '') +
           (isManager() ? '<button class="btn sm" data-act="plan-edit" data-id="' + l.id + '">الخطة</button>' : '') +
           ((isManager() || hasPerm('print')) ? '<button class="btn sm' + (reprintCount(l) ? ' danger' : '') + '" data-act="reprint" data-id="' + l.id + '">إعادة طباعة' + (reprintCount(l) ? ' (' + reprintCount(l) + ')' : '') + '</button>' : '') +
           ((l.versions && l.versions.length && (isManager() || hasPerm('designer'))) ? '<button class="btn sm" data-act="versions" data-id="' + l.id + '">النسخ (' + l.versions.length + ')</button>' : '') +
@@ -5605,6 +5607,53 @@ function handleAct(act, el, ev) {
       break;
     }
 
+    case 'line-edit': {
+      if (!isManager()) { toast('التعديل للمدير بس'); return; }
+      var he = findLine(id); if (!he) return;
+      var le = he.line;
+      var planBoxes = STAGES.map(function (st) {
+        var on = (le.plan || []).indexOf(st.key) >= 0;
+        return '<label class="rolechk-row"><input type="checkbox" data-edit-stage="' + st.key + '"' + (on ? ' checked' : '') + '> ' + esc(st.name) +
+          (lineTicked(le, st.key) ? ' <span class="tickdone">خلصت</span>' : '') + '</label>';
+      }).join('');
+      openModal('تعديل سطر — ' + he.order.no,
+        '<div class="entry-grid">' +
+          '<label class="fld"><span>الكمية</span><input id="ed-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(le.qty) + '"></label>' +
+          '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>' +
+          '<label class="fld wide"><span>المصمم</span><select id="ed-designer">' + designerOptions(le.designer) + '</select></label>' +
+          '<label class="fld wide"><span>ملاحظات</span><input id="ed-note" value="' + esc(le.note || '') + '"></label>' +
+        '</div>' +
+        '<div class="sec" style="margin-top:14px"><h2>خطة المراحل</h2><span class="sec-sub">اللي عليها «خلصت» متسجل خلاص</span></div>' +
+        '<div class="rolechk">' + planBoxes + '</div>',
+        '<button class="btn primary" data-act="line-edit-save" data-id="' + le.id + '">حفظ التعديل</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'line-edit-save': {
+      if (!isManager()) { toast('التعديل للمدير بس'); return; }
+      var hs = findLine(id); if (!hs) return;
+      var ls = hs.line;
+      var q2 = num(val('ed-qty')); if (q2 <= 0) { toast('الكمية لازم أكبر من صفر'); return; }
+      var pr = val('ed-price');
+      var picked2 = [];
+      [].forEach.call(document.querySelectorAll('[data-edit-stage]'), function (cb) {
+        if (cb.checked) picked2.push(cb.getAttribute('data-edit-stage'));
+      });
+      if (!picked2.length) { toast('اختار مرحلة واحدة على الأقل'); return; }
+      picked2.sort(function (a, b) { return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99); });
+      var dropped = (ls.doneStages || []).filter(function (k) { return picked2.indexOf(k) < 0; });
+      ls.qty = q2;
+      ls.price = pr === '' ? null : num(pr);
+      ls.designer = val('ed-designer') || ls.designer;
+      ls.note = val('ed-note');
+      ls.plan = picked2;
+      ls.doneStages = (ls.doneStages || []).filter(function (k) { return picked2.indexOf(k) >= 0; });
+      syncStageIdx(ls);
+      audit(hs.order, 'تعديل سطر: ' + ls.itemName + ' — كمية ' + money(ls.qty) + (ls.price == null ? '' : ' × ' + money(ls.price)));
+      save(); closeModal(); render();
+      toast('اتحفظ' + (dropped.length ? ' · اتشالت من الخطة: ' + dropped.map(stageName).join('، ') : ''));
+      break;
+    }
     case 'line-del': {
       if (!isManager()) { toast('حذف السطر للمدير بس'); return; }
       var hd = findLine(id); if (!hd) return;
