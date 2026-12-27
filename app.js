@@ -567,7 +567,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2480';
+var BUILD_STAMP = 'v2026-12-27-2520';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -906,6 +906,54 @@ var DATA_TABS = [
   ['#/settings', 'الإعدادات', 'settings']
 ];
 
+var menuOpen = false;
+function menuSheetHTML() {
+  var counts = stageCounts();
+  var boxes = myBoxes();
+  var groups = [];
+  var daily = [['#/home', 'الرئيسية', '', 'home']];
+  if (isManager()) daily.push(['#/new', 'طلبية جديدة', '', 'new']);
+  daily.push(['#/orders', 'الطلبيات', '', 'orders']);
+  daily.push(['#/board', 'متابعة الشغل', '', 'board']);
+  daily.push(['#/waiting', 'انتظار عميل', waitOpen().length ? String(waitOpen().length) : '', 'waiting']);
+  groups.push(['الشغل اليومي', daily]);
+
+  var stages = [['#/stages', 'كل المراحل', '', 'stages']];
+  boxes.forEach(function (bx) {
+    var n = boxQueue(bx.stage).length;
+    stages.push(['#/box/' + bx.key, 'صندوق ' + bx.name, n ? String(n) : '', 'box-' + bx.key]);
+  });
+  if (isManager()) stages.push(['#/movement', 'حركة الطلبيات', '', 'movement']);
+  groups.push(['المراحل', stages]);
+
+  var reports = [];
+  if (isManager() || hasPerm('print')) reports.push(['#/docs', 'المستندات', '', 'docs']);
+  if (isManager()) {
+    reports.push(['#/reports', 'التقارير', '', 'reports']);
+    reports.push(['#/close', 'تقفيل اليوم', '', 'close']);
+  }
+  groups.push(['التقارير', reports]);
+
+  if (isManager()) {
+    groups.push(['الإدارة', [['#/team', 'الفريق والحسابات', '', 'team'], ['#/settings', 'الإعدادات', '', 'settings'], ['#/customers', 'العملاء والأصناف', '', 'data']]]);
+  }
+
+  var on = route.name;
+  var html = groups.map(function (g) {
+    var items = g[1].map(function (it) {
+      var active = it[3] === on || (it[3] === 'orders' && on === 'order') || (it[3] === 'stages' && on === 'stage') ||
+        (it[3] === 'box-' + route.id && on === 'box') || (it[3] === 'data' && ['customers', 'items', 'types'].indexOf(on) >= 0);
+      return '<a class="menu-item' + (active ? ' on' : '') + '" href="' + it[0] + '">' +
+        '<span>' + esc(it[1]) + '</span>' + (it[2] ? '<i class="menu-n">' + it[2] + '</i>' : '') + '</a>';
+    }).join('');
+    if (!items) return '';
+    return '<div class="menu-group"><h3>' + esc(g[0]) + '</h3>' + items + '</div>';
+  }).join('');
+  return '<div class="menu-back" data-act="menu-close"><div class="menu-sheet">' +
+      '<div class="menu-head"><b>القائمة</b><button class="btn sm" data-act="menu-close">إغلاق</button></div>' +
+      '<div class="menu-body">' + html + '</div>' +
+    '</div></div>';
+}
 function navHTML() {
   var on = route.name;
   var navList = NAV.slice();
@@ -945,6 +993,8 @@ function navHTML() {
           ? '<a class="icon-btn" href="#/team" aria-label="الحسابات" title="الحسابات">' +
             '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13A4 4 0 0 1 16 11"/></svg></a>'
           : '') +
+        '<button class="icon-btn menu-btn" data-act="menu-open" aria-label="القائمة" title="القائمة">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>' +
         '<button class="icon-btn" data-act="logout" aria-label="خروج" title="خروج">' +
           '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 17l5-5-5-5"/><path d="M20 12H9"/><path d="M12 19H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/></svg></button>' +
       '</div>' +
@@ -979,7 +1029,11 @@ function dataTabsHTML() {
 /* ------------------------------- التوجيه -------------------------------- */
 var route = { name: 'home', id: null, sub: null };
 function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+var lastHash = null;
 function parseRoute() {
+  var curHash = location.hash || '';
+  if (lastHash !== null && curHash !== lastHash) menuOpen = false;
+  lastHash = curHash;
   var h = (location.hash || '#/home').replace(/^#\/?/, '');
   var parts = h.split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } });
   route = { name: parts[0] || 'home', id: parts[1] || null, sub: parts[2] || null };
@@ -1036,7 +1090,7 @@ function render() {
     return;
   }
   var printOnly = route.name === 'print';
-  document.getElementById('app').innerHTML = (printOnly ? '' : navHTML()) + '<main class="page">' + body + '</main>';
+  document.getElementById('app').innerHTML = (printOnly ? '' : navHTML()) + '<main class="page">' + body + '</main>' + (menuOpen ? menuSheetHTML() : '');
   if (route.name === 'workshop') startWorkshopTimer();
   if (document.getElementById('q-pricebar')) updatePriceBar();
   document.querySelectorAll('table.tbl').forEach(function (tb) {
@@ -2809,6 +2863,8 @@ function handleAct(act, el, ev) {
       exportCSV('حركة-الطلبيات', out); break;
     }
     case 'docs-print': window.print(); break;
+    case 'menu-open': menuOpen = true; render(); break;
+    case 'menu-close': menuOpen = false; render(); break;
     case 'hard-reload':
       location.replace(location.pathname + '?v=' + Date.now());
       break;
@@ -3541,6 +3597,7 @@ document.addEventListener('click', function (ev) {
   if (!el) return;
   if (el.getAttribute('data-act') === 'modal-backdrop' && ev.target !== el &&
       ev.target.closest('input,select,textarea,label,button,a')) return;
+  if (el.getAttribute('data-act') === 'menu-close' && ev.target.closest('.menu-item')) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
        'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date', 'move-date'].indexOf(act) >= 0) return;
