@@ -677,3 +677,10 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .cstmt-head{display:flex;flex-direction:column;gap:2px;margin:10px 0 12px;padding-bottom:8px;border-bottom:1px solid #e6e1d8}
 .cstmt-head b{font-size:15px}
 .cstmt-head span{font-size:12px;color:#6b6560}
+
+/* ------------------------- تقفيل اليوم (طباعة) ------------------------- */
+.cclose-sum{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 14px}
+.cclose-sum>div{border:1px solid #e6e1d8;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.cclose-sum b{font-size:16px}
+.cclose-sum span{font-size:11px;color:#6b6560}
+@media print{.cclose-sum{grid-template-columns:repeat(4,1fr)}}

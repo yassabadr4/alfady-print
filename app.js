@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2690';
+var BUILD_STAMP = 'v2026-12-27-2720';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1065,6 +1065,7 @@ function render() {
     case 'team': body = viewTeam(); break;
     case 'settings': body = viewSettings(); break;
     case 'close': body = viewClose(); break;
+    case 'closeprint': body = viewClosePrint(route.id); break;
     case 'workshop': body = viewWorkshop(); break;
     case 'box': body = viewBox(route.id); break;
     case 'docs': body = viewDocs(); break;
@@ -1887,6 +1888,18 @@ function viewReports() {
 /* ------------------------------- التنبيهات ------------------------------- */
 /* ------------------------- تقفيل اليوم + شاشة الورشة --------------------- */
 function todayOrders() { var t = todayISO(); return db.orders.filter(function (o) { return o.date === t; }); }
+function paymentsOn(iso) {
+  var out = [];
+  db.orders.forEach(function (o) {
+    var pays = o.payments || [];
+    if (pays.length) {
+      pays.forEach(function (py) { if (isoLocal(py.at) === iso) out.push({ order: o, pay: py }); });
+    } else if (o.date === iso && num(o.deposit) > 0) {
+      out.push({ order: o, pay: { at: Date.now(), amount: num(o.deposit), by: o.createdBy || '', note: 'عربون مع الطلبية' } });
+    }
+  });
+  return out.sort(function (a, b) { return (b.pay.at || 0) - (a.pay.at || 0); });
+}
 function takingsOn(iso) {
   var t = 0;
   db.orders.forEach(function (o) {
@@ -1920,8 +1933,15 @@ function viewClose() {
     return '<div class="srow"><span class="srow-name">' + dmy(c.date) + ' — ' + esc(c.by) + '<i>' + dmyhm(c.at) + (c.note ? ' · ' + esc(c.note) : '') + '</i></span>' +
       '<span class="badge teal">' + money(c.cash) + '</span></div>';
   }).join('');
+  var pays = paymentsOn(t);
+  var payRows = pays.map(function (x) {
+    return '<div class="srow"><span class="srow-name">' + x.order.no + ' · ' + esc(cust(x.order.customerId).name) +
+      '<i>' + dmyhm(x.pay.at) + ' · ' + esc(x.pay.by || '') + (x.pay.note ? ' · ' + esc(x.pay.note) : '') + '</i></span>' +
+      '<b>' + money(x.pay.amount) + '</b></div>';
+  }).join('');
   return '<div class="page-head"><div><h1>تقفيل اليوم</h1><div class="sub">' + dmy(t) + ' · ' + list.length + ' طلبية النهاردة</div></div>' +
-      '<div class="grow"></div>' + (closedToday ? '<span class="badge green">اتقفل</span>' : '<span class="badge gold">مفتوح</span>') + '</div>' +
+      '<div class="grow"></div>' + (closedToday ? '<span class="badge green">اتقفل</span>' : '<span class="badge gold">مفتوح</span>') +
+      '<a class="btn sm" href="#/closeprint/' + t + '">طباعة التقفيل</a></div>' +
     '<div class="money-strip">' +
       '<div><b>' + money(cash) + '</b><span>كاش داخل النهاردة</span></div>' +
       '<div><b>' + money(val) + '</b><span>قيمة طلبيات النهاردة</span></div>' +
@@ -1931,6 +1951,10 @@ function viewClose() {
     '<div class="card"><div class="card-body">' +
       (rows ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>طلبية</th><th>العميل</th><th>الإجمالي</th><th>مدفوع</th><th>الباقي</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
             : '<div class="empty">مفيش طلبيات النهاردة</div>') +
+    '</div></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="sec" style="margin:0 0 8px"><h2>تحصيلات النهاردة</h2><span class="sec-sub">' + pays.length + ' دفعة · ' + money(cash) + '</span></div>' +
+      (payRows || '<div class="empty">مفيش تحصيل النهاردة</div>') +
     '</div></div>' +
     '<div class="card"><div class="card-body">' +
       '<div class="sec"><h2>توقيع التقفيل</h2><span class="sec-sub">اسم اللي بيراجع الكاش</span></div>' +
@@ -1943,6 +1967,47 @@ function viewClose() {
     (hist ? '<div class="card"><div class="card-body"><div class="sec"><h2>آخر تقفيلات</h2></div>' + hist + '</div></div>' : '');
 }
 
+function viewClosePrint(iso) {
+  iso = iso || todayISO();
+  var list = db.orders.filter(function (o) { return o.date === iso; }).sort(function (a, b) { return b.no - a.no; });
+  var val = 0;
+  list.forEach(function (o) { val += orderTotal(o); });
+  var cash = takingsOn(iso);
+  var pays = paymentsOn(iso);
+  var orderRows = list.map(function (o) {
+    var c = cust(o.customerId), tot = orderTotal(o), dep = num(o.deposit);
+    return '<tr><td class="mono">' + o.no + '</td><td>' + esc(c.name) + '</td>' +
+      '<td class="num">' + money(tot) + '</td><td class="num">' + money(dep) + '</td>' +
+      '<td class="num">' + money(Math.max(0, tot - dep)) + '</td></tr>';
+  }).join('');
+  var payRows = pays.map(function (x) {
+    return '<tr><td class="mono">' + x.order.no + '</td><td>' + esc(cust(x.order.customerId).name) + '</td>' +
+      '<td>' + dmyhm(x.pay.at) + '</td><td>' + esc(x.pay.by || '') + '</td>' +
+      '<td>' + esc(x.pay.note || '') + '</td><td class="num"><b>' + money(x.pay.amount) + '</b></td></tr>';
+  }).join('');
+  return '<div class="no-print"><div class="print-toolbar">' +
+      '<a class="btn" href="#/close">رجوع</a>' +
+      '<button class="btn primary" data-act="do-print">طباعة</button>' +
+      '<span class="hint">تقفيل يوم ' + dmy(iso) + '</span>' +
+    '</div></div>' +
+    '<div class="docsheet">' +
+      '<div class="dochead"><div><b>' + esc(db.settings.shop) + '</b><span>فرع ' + esc(db.settings.branch) + '</span></div>' +
+        '<div class="docno"><b>تقفيل يوم</b><span>' + dmy(iso) + '</span></div></div>' +
+      '<div class="cclose-sum">' +
+        '<div><b>' + money(cash) + '</b><span>كاش داخل</span></div>' +
+        '<div><b>' + money(val) + '</b><span>قيمة طلبيات اليوم</span></div>' +
+        '<div><b>' + list.length + '</b><span>عدد الطلبيات</span></div>' +
+        '<div><b>' + money(owedTotal()) + '</b><span>إجمالي اللي على العملاء</span></div>' +
+      '</div>' +
+      '<div class="sec" style="margin:14px 0 6px"><h2>التحصيلات</h2></div>' +
+      '<table class="tbl doctbl"><thead><tr><th>طلبية</th><th>العميل</th><th>الوقت</th><th>حصّل</th><th>ملاحظة</th><th>المبلغ</th></tr></thead>' +
+      '<tbody>' + (payRows || '<tr><td colspan="6" class="empty">مفيش تحصيل</td></tr>') + '</tbody></table>' +
+      '<div class="sec" style="margin:14px 0 6px"><h2>طلبيات اليوم</h2></div>' +
+      '<table class="tbl doctbl"><thead><tr><th>طلبية</th><th>العميل</th><th>الإجمالي</th><th>مدفوع</th><th>الباقي</th></tr></thead>' +
+      '<tbody>' + (orderRows || '<tr><td colspan="5" class="empty">مفيش طلبيات</td></tr>') + '</tbody></table>' +
+      '<div class="docsign"><span>توقيع اللي قفل</span><span>توقيع المراجع</span></div>' +
+    '</div>';
+}
 var wsTimer = null;
 var wsStage = '';
 function startWorkshopTimer() {
@@ -1966,6 +2031,7 @@ function workshopQueue(key) {
 function boxQueue(stage) {
   return orderLines().filter(function (x) {
     if (x.line.done || x.order.stopped) return false;
+    if (!matchesView(x.line)) return false;
     var l = x.line;
     if ((l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
@@ -2016,6 +2082,7 @@ function movementRows() {
     if (to && t > to) return false;
     if (moveFilter.dept !== 'all' && String(x.line.departmentCode || '') !== moveFilter.dept) return false;
     if (moveFilter.item !== 'all' && String(x.line.itemCode || '') !== moveFilter.item) return false;
+    if (!matchesView(x.line)) return false;
     return true;
   }).sort(function (a, b) {
     var ta = a.order.createdAt || dateMs(a.order.date) || 0, tb = b.order.createdAt || dateMs(b.order.date) || 0;
