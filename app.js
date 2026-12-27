@@ -507,7 +507,12 @@ function orderLines() {
   db.orders.forEach(function (o) { o.lines.forEach(function (l) { out.push({ order: o, line: l }); }); });
   return out;
 }
-function orderTotal(o) { var t = 0; o.lines.forEach(function (l) { if (l.price == null) return; t += num(l.qty) * num(l.price); }); return t; }
+function orderTotal(o) {
+  if (o && o.totalOverride !== undefined && o.totalOverride !== null && o.totalOverride !== '') return num(o.totalOverride);
+  var t = 0;
+  (o.lines || []).forEach(function (l) { if (l.price == null) return; t += num(l.qty) * num(l.price); });
+  return t;
+}
 function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.price == null) n++; }); return n; }
 function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
@@ -644,7 +649,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2770';
+var BUILD_STAMP = 'v2026-12-27-2790';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1046,7 +1051,7 @@ function menuSheetHTML() {
   groups.push(['التقارير', reports]);
 
   if (isManager()) {
-    groups.push(['الإدارة', [['#/team', 'الفريق والحسابات', '', 'team'], ['#/settings', 'الإعدادات', '', 'settings'], ['#/customers', 'العملاء والأصناف', '', 'data']]]);
+    groups.push(['الإدارة', [['#/team', 'الفريق والحسابات', '', 'team'], ['#/settings', 'الإعدادات', '', 'settings'], ['#/customers', 'العملاء والأصناف', '', 'data'], ['#/mizimp', 'استيراد أرقام الميزان', '', 'mizimp']]]);
   }
 
   var on = route.name;
@@ -1172,6 +1177,7 @@ function render() {
     case 'customer': body = viewCustomer(route.id); break;
     case 'custprint': body = viewCustPrint(route.id); break;
     case 'items': body = viewItems(); break;
+    case 'mizimp': body = viewMizImport(); break;
     case 'team': body = viewTeam(); break;
     case 'settings': body = viewSettings(); break;
     case 'close': body = viewClose(); break;
@@ -2580,6 +2586,173 @@ function waLinkPhone(phone) {
   return 'https://wa.me/' + d;
 }
 
+/* ------------------------- استيراد أرقام الميزان ------------------------- */
+var MIZ_MONEY_COLS = ['order_no', 'total', 'deposit', 'remaining', 'customer_code'];
+var MIZ_LINK_COLS = ['order_no', 'customer_code'];
+var mizImp = { money: null, link: null, result: '', resultLink: '' };
+
+function getMizText(kind, cb) {
+  var elId = kind === 'money' ? 'miz-money-file' : 'miz-link-file';
+  var el = document.getElementById(elId);
+  if (el && el.files && el.files[0]) {
+    readTextFile(elId, function (t) { mizImp[kind + 'Text'] = t; cb(t); });
+    return;
+  }
+  if (mizImp[kind + 'Text']) { cb(mizImp[kind + 'Text']); return; }
+  toast('اختار ملف CSV الأول');
+}
+function readTextFile(id, cb) {
+  var el = document.getElementById(id);
+  if (!el || !el.files || !el.files[0]) { toast('اختار ملف CSV الأول'); return; }
+  var fr = new FileReader();
+  fr.onload = function () { cb(String(fr.result || '')); };
+  fr.onerror = function () { toast('مش قادر أقرا الملف'); };
+  fr.readAsText(el.files[0], 'utf-8');
+}
+function csvRows(text) {
+  var lines = String(text || '').replace(/\r/g, '').split('\n').filter(function (x) { return x.trim() !== ''; });
+  return lines.map(function (ln) {
+    var out = [], cur = '', q = false;
+    for (var i = 0; i < ln.length; i++) {
+      var ch = ln.charAt(i);
+      if (ch === '"') { if (q && ln.charAt(i + 1) === '"') { cur += '"'; i++; } else q = !q; }
+      else if ((ch === ',' || ch === ';' || ch === '\t') && !q) { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out.map(function (c) { return c.trim(); });
+  });
+}
+function csvNum(v) {
+  var t = String(v == null ? '' : v).replace(/[^0-9.\-]/g, '');
+  if (t === '' || t === '-' || t === '.') return null;
+  return Number(t);
+}
+function mizFindOrder(no) {
+  var want = normNo(no);
+  if (!want) return null;
+  for (var i = 0; i < db.orders.length; i++) {
+    var o = db.orders[i];
+    if (normNo(o.no) === want) return o;
+  }
+  return null;
+}
+function mizMoneyDry(text) {
+  var rows = csvRows(text);
+  if (rows.length && !/^[0-9]/.test(rows[0][0])) rows = rows.slice(1);
+  var res = { rows: rows.length, applied: 0, notFound: [], noTotal: 0, linked: 0, custMissing: [], sumTotal: 0, sumDeposit: 0, bad: 0 };
+  rows.forEach(function (r) {
+    if (!r || !r.length) return;
+    var o = mizFindOrder(r[0]);
+    if (!o) { res.notFound.push(r[0]); return; }
+    var tot = csvNum(r[1]), dep = csvNum(r[2]);
+    if (tot == null) { res.noTotal++; return; }
+    res.applied++;
+    res.sumTotal += tot;
+    res.sumDeposit += (dep || 0);
+    if (r[4]) {
+      var code = String(r[4]).replace(/[^0-9]/g, '');
+      var c = db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0];
+      if (c) { if (!o.customerId) res.linked++; }
+      else res.custMissing.push(r[0] + ':' + code);
+    }
+  });
+  return res;
+}
+function mizMoneyApply(text) {
+  var rows = csvRows(text);
+  if (rows.length && !/^[0-9]/.test(rows[0][0])) rows = rows.slice(1);
+  var log = { at: Date.now(), by: userName(), rows: rows.length, applied: 0, notFound: [], custMissing: [], linked: 0, sumTotal: 0, sumDeposit: 0 };
+  rows.forEach(function (r) {
+    if (!r || !r.length) return;
+    var o = mizFindOrder(r[0]);
+    if (!o) { log.notFound.push(r[0]); return; }
+    var tot = csvNum(r[1]), dep = csvNum(r[2]);
+    if (tot == null) return;
+    o.totalOverride = tot;
+    var before = num(o.deposit);
+    o.deposit = dep == null ? 0 : dep;
+    if (o.deposit > 0) {
+      o.payments = [{ at: o.createdAt || Date.now(), amount: o.deposit, by: 'استيراد', note: 'مدفوع من الميزان' }];
+    } else {
+      o.payments = [];
+    }
+    if (r[4]) {
+      var code = String(r[4]).replace(/[^0-9]/g, '');
+      var c = db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0];
+      if (c) { if (!o.customerId) log.linked++; o.customerId = c.id; }
+      else log.custMissing.push(r[0] + ':' + code);
+    }
+    log.applied++;
+    log.sumTotal += tot;
+    log.sumDeposit += num(o.deposit);
+    audit(o, 'استيراد الميزان: الإجمالي ' + money(tot) + ' · المدفوع ' + money(num(o.deposit)) + (before !== num(o.deposit) ? ' (كان ' + money(before) + ')' : ''));
+  });
+  if (!db.importLog) db.importLog = [];
+  db.importLog.unshift(log);
+  if (db.importLog.length > 10) db.importLog.length = 10;
+  save();
+  return log;
+}
+function mizLinkApply(text) {
+  var rows = csvRows(text);
+  if (rows.length && !/^[0-9]/.test(rows[0][0])) rows = rows.slice(1);
+  var log = { at: Date.now(), by: userName(), rows: rows.length, linked: 0, already: 0, notFound: [], custMissing: [] };
+  rows.forEach(function (r) {
+    if (!r || !r.length) return;
+    var o = mizFindOrder(r[0]);
+    if (!o) { log.notFound.push(r[0]); return; }
+    var code = String(r[1] || '').replace(/[^0-9]/g, '');
+    if (!code) return;
+    var c = db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0];
+    if (!c) { log.custMissing.push(r[0] + ':' + code); return; }
+    if (o.customerId === c.id) { log.already++; return; }
+    o.customerId = c.id;
+    log.linked++;
+  });
+  if (!db.importLog) db.importLog = [];
+  db.importLog.unshift(log);
+  if (db.importLog.length > 10) db.importLog.length = 10;
+  save();
+  return log;
+}
+function mizResultHTML(res) {
+  if (!res) return '';
+  var lines = [];
+  if (res.rows !== undefined) lines.push('صفوف في الملف: ' + res.rows);
+  if (res.applied !== undefined) lines.push('طلبيات اتظبطت: ' + res.applied);
+  if (res.sumTotal) lines.push('مجموع الإجماليات: ' + money(res.sumTotal));
+  if (res.sumDeposit) lines.push('مجموع المدفوع: ' + money(res.sumDeposit));
+  if (res.linked) lines.push('عملاء اتربطوا: ' + res.linked);
+  if (res.already) lines.push('كانوا مربوطين خلاص: ' + res.already);
+  if (res.notFound && res.notFound.length) lines.push('طلبيات مش موجودة (' + res.notFound.length + '): ' + res.notFound.slice(0, 10).join(', '));
+  if (res.custMissing && res.custMissing.length) lines.push('أكواد عملاء مش موجودة (' + res.custMissing.length + '): ' + res.custMissing.slice(0, 10).join(', '));
+  if (res.noTotal) lines.push('صفوف من غير إجمالي: ' + res.noTotal);
+  return '<div class="card"><div class="card-body"><ul class="audit">' + lines.map(function (t) { return '<li><span class="audit-what">' + esc(t) + '</span></li>'; }).join('') + '</ul></div></div>';
+}
+function viewMizImport() {
+  if (!isManager()) return '<div class="card"><div class="card-body empty">الشاشة دي للمدير بس</div></div>';
+  var logs = (db.importLog || []).map(function (l) {
+    return '<div class="srow"><span class="srow-name">' + dmyhm(l.at) + ' · ' + esc(l.by || '') +
+      '<i>' + l.rows + ' صف · اتظبط ' + (l.applied || l.linked || 0) + ' · مش موجود ' + ((l.notFound || []).length) + '</i></span></div>';
+  }).join('');
+  return '<div class="page-head"><div><h1>استيراد أرقام الميزان</h1><div class="sub">الإجمالي والمدفوع وأكواد العملاء — للمدير</div></div></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="sec" style="margin:0 0 8px"><h2>ملف الفلوس</h2><span class="sec-sub">العمود بالترتيب: رقم الطلبية، الإجمالي، المدفوع، الباقي (بيتحسب لوحده)، كود العميل</span></div>' +
+      '<input type="file" id="miz-money-file" accept=".csv,text/csv" data-act="miz-money-file">' +
+      '<div class="flex" style="margin-top:10px"><button class="btn" data-act="miz-money-dry">تجربة بدون حفظ</button>' +
+      '<button class="btn primary" data-act="miz-money-apply">طبّق على الطلبيات</button></div>' +
+      '<div class="hint" style="margin-top:8px">الباقي مش بيتخزن — بيتحسب من الإجمالي ناقص المدفوع زي أي طلبية تانية. الإجمالي بيتخزن على الطلبية نفسها.</div>' +
+      (mizImp.result ? mizResultHTML(mizImp.result) : '') +
+    '</div></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="sec" style="margin:0 0 8px"><h2>ملف أكواد العملاء</h2><span class="sec-sub">العمود بالترتيب: رقم الطلبية، كود العميل</span></div>' +
+      '<input type="file" id="miz-link-file" accept=".csv,text/csv" data-act="miz-link-file">' +
+      '<div class="flex" style="margin-top:10px"><button class="btn primary" data-act="miz-link-apply">اربط العملاء</button></div>' +
+      (mizImp.resultLink ? mizResultHTML(mizImp.resultLink) : '') +
+    '</div></div>' +
+    (logs ? '<div class="card"><div class="card-body"><div class="sec" style="margin:0 0 8px"><h2>آخر عمليات الاستيراد</h2></div>' + logs + '</div></div>' : '');
+}
 function viewItems() {
   var rows = db.items.map(function (i) {
     return '<a class="orow" data-row="' + esc((i.name + ' ' + (i.code || '') + ' ' + (i.sym || '')).toLowerCase()) + '" href="#" data-act="item-edit" data-id="' + i.id + '">' +
@@ -3758,6 +3931,34 @@ function handleAct(act, el, ev) {
     }
     case 'cust-edit': editCustomerModal(id); break;
     case 'item-open': pendingItemOpen = id; go('#/items'); break;
+    case 'miz-money-dry': {
+      getMizText('money', function (text) {
+        mizImp.result = mizMoneyDry(text);
+        render();
+        toast('تجربة: ' + mizImp.result.applied + ' طلبية هتتظبط');
+      });
+      break;
+    }
+    case 'miz-money-apply': {
+      if (!isManager()) { toast('للمدير بس'); return; }
+      getMizText('money', function (text) {
+        var dry = mizMoneyDry(text);
+        if (!dry.applied) { toast('مفيش صفوف صالحة في الملف'); return; }
+        mizImp.result = mizMoneyApply(text);
+        render();
+        toast('اتظبط ' + mizImp.result.applied + ' طلبية');
+      });
+      break;
+    }
+    case 'miz-link-apply': {
+      if (!isManager()) { toast('للمدير بس'); return; }
+      getMizText('link', function (text) {
+        mizImp.resultLink = mizLinkApply(text);
+        render();
+        toast('اتربط ' + mizImp.resultLink.linked + ' طلبية بعميل');
+      });
+      break;
+    }
     case 'cust-new-order': {
       var cn = byId(db.customers, id); if (!cn) return;
       loadDraft();
@@ -4267,6 +4468,8 @@ document.addEventListener('input', function (ev) {
       if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
     }, 350);
   }
+  else if (act === 'miz-money-file') { readTextFile('miz-money-file', function (t) { mizImp.moneyText = t; toast('اتقرا الملف — اضغط تجربة'); }); }
+  else if (act === 'miz-link-file') { readTextFile('miz-link-file', function (t) { mizImp.linkText = t; toast('اتقرا ملف الأكواد'); }); }
   else if (act === 'item-search') {
     var iq = String(el.value || '').trim().toLowerCase();
     var ibox = document.getElementById('item-body');
