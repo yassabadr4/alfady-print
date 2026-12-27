@@ -3077,14 +3077,15 @@ function refreshItems(d) {
   var merged = master.map(function (m) {
     seen[String(m.code)] = true;
     var cur = byCode[String(m.code)];
+    var blank = function (v) { return v === null || v === undefined || v === ''; };
     return {
       id: (cur && cur.id) || m.id,
       code: m.code,
-      name: m.name,
+      name: (cur && !blank(cur.name)) ? cur.name : m.name,
       unit: (cur && cur.unit) || '',
-      price: m.price,
-      sym: m.sym,
-      plan: m.plan.slice(),
+      price: (cur && !blank(cur.price)) ? cur.price : m.price,
+      sym: (cur && !blank(cur.sym)) ? cur.sym : m.sym,
+      plan: (cur && cur.plan && cur.plan.length) ? cur.plan.slice() : m.plan.slice(),
       jobTypeId: (cur && cur.jobTypeId) || ''
     };
   });
