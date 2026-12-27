@@ -4860,6 +4860,7 @@ function handleAct(act, el, ev) {
           render(); return;
         }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; loginErr = '';
+        if (r.user.role === 'manager') db.settings.viewAs = 'all';
         if (!db.team.filter(function (u) { return u.name === r.user.name; }).length) {
           db.team.push({ id: r.user.id, name: r.user.name, role: r.user.role });
         }
@@ -4875,6 +4876,7 @@ function handleAct(act, el, ev) {
       api('bootstrap', { name: sn, username: su, password: sp }).then(function (r) {
         if (!r || !r.ok) { loginErr = (r && r.error) || 'مش عارف اعمل الحساب'; render(); return; }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; auth.accounts = 1; loginErr = '';
+        db.settings.viewAs = 'all';
         pushNow();
         go('#/home'); render(); toast('اتعمل حساب المدير');
       }).catch(function () { loginErr = 'تعذر الاتصال بالسيرفر'; render(); });
