@@ -3315,7 +3315,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1940';
+var BUILD_STAMP = 'v2026-12-27-1950';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3805,6 +3805,7 @@ function loadDraft() {
 function saveDraft() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch (e) {} }
 
 function customerOptions() {
+  if (db.customers.length > 300) return '';
   return db.customers.map(function (c) { return '<option value="' + esc(c.code + ' — ' + c.name) + '"></option>'; }).join('');
 }
 function itemOptions() {
@@ -4399,21 +4400,45 @@ function viewSearch(q) {
 }
 
 /* -------------------------------- البيانات ------------------------------- */
+var custFilter = { q: '' };
+var CUST_SHOW = 300;
+function custRows() {
+  var byCust = {};
+  db.orders.forEach(function (o) {
+    var e = byCust[o.customerId] || (byCust[o.customerId] = { n: 0, open: 0, last: '' });
+    e.n++;
+    o.lines.forEach(function (l) { if (!l.done) e.open++; });
+    if ((o.date || '') > e.last) e.last = o.date || '';
+  });
+  var q = String(custFilter.q || '').toLowerCase();
+  var list = db.customers.map(function (c) {
+    var e = byCust[c.id] || { n: 0, open: 0, last: '' };
+    return { c: c, n: e.n, open: e.open, last: e.last };
+  }).filter(function (r) {
+    if (!q) return true;
+    return ((r.c.name || '') + ' ' + (r.c.code || '') + ' ' + (r.c.phone || '')).toLowerCase().indexOf(q) >= 0;
+  });
+  list.sort(function (a, b) {
+    if (a.last !== b.last) return a.last < b.last ? 1 : -1;
+    return String(a.c.name || '').localeCompare(String(b.c.name || ''), 'ar');
+  });
+  return list;
+}
 function viewCustomers() {
-  var rows = db.customers.map(function (c) {
-    var os = db.orders.filter(function (o) { return o.customerId === c.id; });
-    var openN = 0;
-    os.forEach(function (o) { o.lines.forEach(function (l) { if (!l.done) openN++; }); });
-    return '<a class="orow" data-row="' + esc((c.name + ' ' + c.code + ' ' + (c.phone || '')).toLowerCase()) + '" href="#" data-act="cust-edit" data-id="' + c.id + '">' +
-      '<span class="orow-no">' + esc(c.code.replace('C-', '')) + '</span>' +
+  var list = custRows();
+  var rows = list.slice(0, CUST_SHOW).map(function (r) {
+    var c = r.c;
+    return '<a class="orow" href="#" data-act="cust-edit" data-id="' + c.id + '">' +
+      '<span class="orow-no">' + esc(String(c.code || '').replace('C-', '')) + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b><i>' + esc(c.phone || 'بدون رقم') + (c.note ? ' · ' + esc(c.note) : '') + '</i></span>' +
-      '<span class="orow-side"><span class="badge gray">' + os.length + ' طلبية</span>' +
-        (openN ? '<i class="rem">' + openN + ' سطر شغّال</i>' : '') + '</span></a>';
+      '<span class="orow-side"><span class="badge gray">' + r.n + ' طلبية</span>' +
+        (r.open ? '<i class="rem">' + r.open + ' سطر شغّال</i>' : '') + '</span></a>';
   }).join('');
   return dataTabsHTML() +
     '<div class="page-head"><div><h1>العملاء</h1><div class="sub">' + db.customers.length + ' عميل</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-customers-list">تصدير</button></div>' +
-    '<div class="searchbox"><input id="cust-q" placeholder="دور بالاسم أو الكود أو الموبايل" data-act="cust-search"></div>' +
+    '<div class="searchbox"><input id="cust-q" placeholder="دور بالاسم أو الكود أو الموبايل" value="' + esc(custFilter.q) + '" data-act="cust-search"></div>' +
+    (list.length > CUST_SHOW ? '<div class="hint" style="margin:-4px 0 8px">بيتعرض ' + CUST_SHOW + ' من ' + list.length + ' — اكتب في البحث يوصلك للباقي.</div>' : '') +
     '<div class="olist" id="cust-body">' + rows + '</div>' +
     '<div class="sec"><h2>عميل جديد</h2></div>' +
     '<div class="card"><div class="card-body">' +
@@ -5702,7 +5727,15 @@ document.addEventListener('input', function (ev) {
     });
   }
   if (act === 'orders-search') { ordersFilter.q = el.value; hide('#orders-body'); }
-  else if (act === 'cust-search') hide('#cust-body');
+  else if (act === 'cust-search') {
+    custFilter.q = el.value;
+    clearTimeout(el._t);
+    el._t = setTimeout(function () {
+      render();
+      var b = document.getElementById('cust-q');
+      if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+    }, 350);
+  }
   else if (act === 'item-search') hide('#item-body');
   else if (act === 'board-search') {
     boardFilter.q = el.value;
