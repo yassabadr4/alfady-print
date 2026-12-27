@@ -9,7 +9,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script>
-window.onerror=function(m,src,l,c){try{var d=document.getElementById('boot-err')||document.createElement('div');d.id='boot-err';d.style.cssText='position:fixed;bottom:0;left:0;right:0;background:#b3261e;color:#fff;padding:8px;font:12px monospace;z-index:9999;direction:ltr';d.textContent='خطأ: '+m+' @'+l+':'+c;document.body.appendChild(d);}catch(e){}};
+window.__bootErrs=[];
+window.onerror=function(m,src,l,c){try{window.__bootErrs.push(m+' @'+l+':'+c);}catch(e){}
+  setTimeout(function(){try{var d=document.getElementById('boot-err')||document.createElement('div');d.id='boot-err';
+  d.style.cssText='position:fixed;bottom:0;left:0;right:0;background:#b3261e;color:#fff;padding:8px;font:12px monospace;z-index:9999;direction:ltr';
+  d.textContent='خطأ: '+(window.__bootErrs||[]).join(' || ');document.body.appendChild(d);}catch(e){}},50);};
 </script>
 <style>
 /* ============ الفادى برنت — واجهة النظام ============ */
@@ -5154,8 +5158,12 @@ function boot() {
     }
   }).catch(function () { render(); });
 }
-boot();
-parseRoute();
+try { boot(); parseRoute(); }
+catch (e) {
+  try {
+    document.getElementById('app').innerHTML = '<div style="padding:16px;font:14px monospace;direction:ltr;color:#b3261e">boot error: ' + (e && e.message) + '</div>';
+  } catch (e2) {}
+}
 
 })();
 
