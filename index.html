@@ -549,6 +549,7 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .fold>summary::after{content:"▾";float:left;color:#8a8279}
 .fold[open]>summary::after{content:"▴"}
 .fold[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.olink{color:#1f6b4d;text-decoration:none;border-bottom:1px dashed #bcd0c4}
 
 </style>
 </head>
@@ -3257,7 +3258,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1438';
+var BUILD_STAMP = 'v2026-12-27-1752';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3445,13 +3446,15 @@ var DATA_TABS = [
 
 function navHTML() {
   var on = route.name;
-  var links = NAV.filter(function (it) {
+  var navList = NAV.slice();
+  if (isManager()) navList.splice(navList.length - 1, 0, ['#/team', 'الحسابات', 'team']);
+  var links = navList.filter(function (it) {
     if (isManager()) return true;
-    if (it[2] === 'reports' || it[2] === 'data') return false;
+    if (it[2] === 'reports' || it[2] === 'data' || it[2] === 'team') return false;
     if (it[2] === 'new') return false;
     return true;
   }).map(function (it) {
-    var active = it[2] === on || (it[2] === 'orders' && on === 'order') ||
+    var active = it[2] === on || (it[2] === 'team' && on === 'team') || (it[2] === 'orders' && on === 'order') ||
       (it[2] === 'stages' && on === 'stage') ||
       (it[2] === 'data' && ['customers', 'items', 'types', 'team', 'settings'].indexOf(on) >= 0);
     return '<a href="' + it[0] + '" class="' + (active ? 'on' : '') + '">' + it[1] + '</a>';
@@ -3890,7 +3893,7 @@ function viewStage(key) {
         '<div class="qqty">' + money(l.qty) + '</div>' +
         '<div class="qmain">' +
           '<b>' + esc(l.itemName) + '</b>' +
-          '<i>' + esc(c.name) + ' · طلبية <span class="mono">' + o.no + '</span></i>' +
+          '<i>' + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
         '</div>' +
         '<div class="qage' + (late ? ' over' : '') + '">' + age + '</div>' +
       '</div>' +
@@ -3905,6 +3908,7 @@ function viewStage(key) {
       planChips(l) +
       '<div class="qacts">' +
         '<button class="btn primary" data-act="line-record" data-id="' + l.id + '">خلصت ← ' + esc(nextTxt) + '</button>' +
+        '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>' +
         (l.stageIdx > 0 ? '<button class="btn" data-act="line-back" data-id="' + l.id + '">رجّع</button>' : '') +
         (key === 'deliver' ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">واتساب</button>' : '') +
       '</div>' +
