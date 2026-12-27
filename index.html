@@ -2999,7 +2999,7 @@ var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
-var SYNC_URL = 'https://script.google.com/macros/s/AKfycbyi8Bf2y3JeW64dH6re6-Wku-hIn9bV0-_KSraiN1PlOFNszOErnL0tQKzDApatgUXg/exec';
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycbyeVVQ0HGRxZXet6wPNLED1XsjlgtVr6bUODLF9nRTD-BNkpXeB2jiV1IG1_5XrKp2B/exec';
 var TOKEN_KEY = 'alfady.token';
 var auth = { token: '', user: null, accounts: -1 };
 function api(action, extra) {
@@ -3315,7 +3315,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1950';
+var BUILD_STAMP = 'v2026-12-27-2000';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
