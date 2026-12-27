@@ -3295,6 +3295,8 @@ function migrate(d) {
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
   if (!d.settings.sync) d.settings.sync = { url: '', key: '' };
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
+  if (!d.documents) d.documents = [];
+  if (!d.settings.nextDoc) d.settings.nextDoc = 4001;
   (function () {
     var so = d.settings.stageOwner, vals = Object.keys(so).map(function (k) { return so[k]; });
     if (vals.length && vals.every(function (v) { return v === 'ShroukTamer'; })) d.settings.stageOwner = {};
@@ -3406,6 +3408,29 @@ function syncStageIdx(l) {
   if (l.stageIdx < 0) l.stageIdx = 0;
   l.done = false;
 }
+function newDoc(kind, order, line, stage) {
+  if (!db.documents) db.documents = [];
+  var n = num(db.settings.nextDoc) || 4001;
+  db.settings.nextDoc = n + 1;
+  var rec = {
+    no: n, kind: kind || 'stage', at: Date.now(), by: userName(),
+    orderId: order ? order.id : '', orderNo: order ? order.no : '',
+    lineId: line ? line.id : '', itemName: line ? line.itemName : '',
+    serial: line ? line.serial : '', qty: line ? num(line.qty) : 0,
+    stage: stage || ''
+  };
+  db.documents.push(rec);
+  if (db.documents.length > 5000) db.documents = db.documents.slice(-5000);
+  return rec;
+}
+function lastDocOf(l) {
+  var list = (db.documents || []).filter(function (x) { return x.lineId === l.id; });
+  return list.length ? list[list.length - 1] : null;
+}
+function docsOfOrder(o) {
+  return (db.documents || []).filter(function (x) { return x.orderId === o.id; })
+    .sort(function (a, b) { return b.no - a.no; });
+}
 function orderFinished(o) {
   return !!(o && o.lines && o.lines.length && o.lines.every(function (l) { return l.done; }));
 }
@@ -3485,7 +3510,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2420';
+var BUILD_STAMP = 'v2026-12-27-2430';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3799,6 +3824,7 @@ var NAV = [
   ['#/box/deliver', 'تسليم', 'deliver'],
   ['#/board', 'متابعة الشغل', 'board'],
   ['#/reports', 'التقارير', 'reports'],
+  ['#/docs', 'المستندات', 'docs'],
   ['#/close', 'تقفيل اليوم', 'close'],
   ['#/workshop', 'شاشة الورشة', 'workshop'],
   ['#/customers', 'البيانات', 'data']
@@ -3929,6 +3955,7 @@ function render() {
     case 'close': body = viewClose(); break;
     case 'workshop': body = viewWorkshop(); break;
     case 'box': body = viewBox(route.id); break;
+    case 'docs': body = viewDocs(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
   }
@@ -4349,6 +4376,15 @@ function viewOrder(id) {
           (o.stopped ? 'تشغيل الطلبية' : 'وقف الطلبية') + '</button>') +
     '</div>' +
     (o.stopped ? '<div class="note red">الطلبية موقوفة — مش بتظهر في طابور المراحل.</div>' : '') +
+    (docsOfOrder(o).length
+      ? '<div class="sec"><h2>المستندات</h2><span class="sec-sub">' + docsOfOrder(o).length + ' مستند</span></div>' +
+        '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl">' +
+        '<thead><tr><th>المستند</th><th>التاريخ</th><th>المرحلة</th><th>الصنف</th><th>الكمية</th><th>بواسطة</th></tr></thead><tbody>' +
+        docsOfOrder(o).map(function (d) {
+          return '<tr><td class="mono">' + d.no + '</td><td>' + dmyhm(d.at) + '</td><td>' + esc(stageName(d.stage)) + '</td>' +
+            '<td>' + esc(d.itemName) + '</td><td class="num">' + money(d.qty) + '</td><td>' + esc(d.by) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div></div>'
+      : '') +
     (unpricedCount(o) ? '<div class="note">في ' + unpricedCount(o) + ' سطر بدون سعر (مستورد من الميزان) — الإجمالي فوق مش شاملهم.</div>' : '') +
     (!o.customerId ? '<div class="note gold-note">طلبية مستوردة من الميزان بدون سجل عميل — مفيش عميل متسجل عليها.</div>' : '') +
     (o.rush ? '<div class="note rush-note">طلبية مستعجلة — بتظهر أول الطابور وباللون الأحمر.</div>' : '') +
@@ -4717,6 +4753,34 @@ function boxQueue(stage) {
     return hoursInStage(b) - hoursInStage(a);
   });
 }
+var docsFilter = { from: '', to: '' };
+function viewDocs() {
+  if (!(isManager() || hasPerm('print'))) return '<div class="card"><div class="card-body empty">المستندات للمدير أو الطباعة بس.</div></div>';
+  var from = docsFilter.from ? new Date(docsFilter.from + 'T00:00:00').getTime() : null;
+  var to = docsFilter.to ? new Date(docsFilter.to + 'T23:59:59').getTime() : null;
+  var list = (db.documents || []).filter(function (d) {
+    if (from && d.at < from) return false;
+    if (to && d.at > to) return false;
+    return true;
+  }).sort(function (a, b) { return b.no - a.no; });
+  var rows = list.slice(0, 300).map(function (d) {
+    return '<tr><td class="mono">' + d.no + '</td><td>' + dmyhm(d.at) + '</td>' +
+      '<td><a class="olink" href="#/order/' + d.orderId + '">' + esc(d.orderNo) + '</a></td>' +
+      '<td>' + esc(stageName(d.stage)) + '</td><td>' + esc(d.itemName) + '</td>' +
+      '<td class="num">' + money(d.qty) + '</td><td>' + esc(d.by) + '</td></tr>';
+  }).join('');
+  return '<div class="page-head"><div><h1>المستندات</h1><div class="sub">' + list.length + ' مستند' +
+      (list.length > 300 ? ' — بيتعرض آخر 300' : '') + '</div></div>' +
+      '<div class="grow"></div><button class="btn sm" data-act="docs-print">طباعة</button></div>' +
+    '<div class="filters">' +
+      '<label class="fld" style="max-width:170px"><span>من تاريخ</span><input type="date" id="docs-from" value="' + esc(docsFilter.from) + '" data-act="docs-date"></label>' +
+      '<label class="fld" style="max-width:170px"><span>إلى تاريخ</span><input type="date" id="docs-to" value="' + esc(docsFilter.to) + '" data-act="docs-date"></label>' +
+      '<button class="btn sm" data-act="docs-clear">كل الفترة</button>' +
+    '</div>' +
+    '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl" id="docs-tbl">' +
+    '<thead><tr><th>المستند</th><th>التاريخ</th><th>الطلبية</th><th>المرحلة</th><th>الصنف</th><th>الكمية</th><th>بواسطة</th></tr></thead>' +
+    '<tbody>' + (rows || '<tr><td colspan="7" class="empty">مفيش مستندات في الفترة دي</td></tr>') + '</tbody></table></div></div></div>';
+}
 function viewBox(key) {
   var b = boxByKey(key);
   if (!b) return '<div class="card"><div class="card-body empty">صندوق غير معروف</div></div>';
@@ -4732,7 +4796,8 @@ function viewBox(key) {
         '<div class="qqty">' + money(l.qty) + '</div>' +
         '<div class="qmain"><b>' + esc(l.itemName) + '</b>' +
           '<i>' + (o.customerId ? esc(c.name) : 'بدون عميل') + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
-          '<i class="planline">' + esc(stageLabel(l)) + '</i></div>' +
+          '<i class="planline">' + esc(stageLabel(l)) + '</i>' +
+          (lastDocOf(l) ? '<i class="planline docline">مستند <span class="mono">' + lastDocOf(l).no + '</span> · ' + esc(stageName(lastDocOf(l).stage)) + '</i>' : '') + '</div>' +
         (age ? '<div class="qage' + (hrs > stuckHours(b.stage) ? ' over' : '') + '">' + age + '</div>' : '') + '</div>';
     var acts = '';
     if (key === 'receive') {
@@ -5534,6 +5599,8 @@ function handleAct(act, el, ev) {
     case 'open-items': openItemSheet(); break;
     case 'pick-item': pickItem(id); break;
     case 'line-record': recordModal(id); break;
+    case 'docs-clear': docsFilter = { from: '', to: '' }; render(); break;
+    case 'docs-print': window.print(); break;
     case 'line-pass': {
       var hp = findLine(id); if (!hp) return;
       var lp = hp.line;
@@ -5542,6 +5609,7 @@ function handleAct(act, el, ev) {
       if (ri < 0) { toast('السطر ده ملوش مرحلة استقبال'); return; }
       lp.history.push({ stage: 'receive', qty: num(lp.qty), note: '', by: userName(), at: Date.now() });
       tickStage(lp, 'receive');
+      newDoc('stage', hp.order, lp, 'receive');
       var movedTxt = lp.done ? 'خلص السطر بالكامل' : ('اللي بعده: ' + stageName(currentStage(lp)));
       audit(hp.order, 'استقبال — ' + lp.itemName);
       var ownerNext = lp.done ? '' : stageOwnerName(currentStage(lp));
@@ -5581,6 +5649,7 @@ function handleAct(act, el, ev) {
         at: Date.now(), place: document.getElementById('m-place') ? val('m-place') : ''
       });
       tickStage(l, stage);
+      var docRec = newDoc('stage', hit.order, l, stage);
       var moved;
       var nx = currentStage(l);
       if (l.done || !nx) { moved = 'خلص السطر بالكامل'; }
@@ -5773,6 +5842,8 @@ function handleAct(act, el, ev) {
       if (!lr2.reprints) lr2.reprints = [];
       var rec = { at: Date.now(), by: userName(), qty: num(val('rp-qty')) || num(lr2.qty), cause: val('rp-cause'), why: val('rp-why') };
       lr2.reprints.push(rec);
+      var rdoc = newDoc('reprint', hr2.order, lr2, 'print');
+      rec.doc = rdoc.no;
       audit(hr2.order, 'إعادة طباعة: ' + lr2.itemName + ' · كمية ' + money(rec.qty) + ' · السبب: ' + (rec.why || '—') + ' · بسبب: ' + rec.cause);
       var printOwner = db.settings.stageOwner['print'] || '';
       if (printOwner) notify(printOwner, 'إعادة طباعة على ' + lr2.itemName + ' — طلبية ' + hr2.order.no + ' (' + rec.cause + ')', '#/order/' + hr2.order.id);
@@ -6261,7 +6332,7 @@ document.addEventListener('click', function (ev) {
       ev.target.closest('input,select,textarea,label,button,a')) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
-       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image'].indexOf(act) >= 0) return;
+       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date'].indexOf(act) >= 0) return;
   if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href') !== '#') return;
   ev.preventDefault();
   handleAct(act, el, ev);
@@ -6304,6 +6375,11 @@ document.addEventListener('change', function (ev) {
     });
   }
   else if (act === 'stuck-hours') { db.settings.stuckHours[el.getAttribute('data-id')] = num(el.value); save(); toast('اتحفظ'); }
+  else if (act === 'docs-date') {
+    docsFilter.from = (document.getElementById('docs-from') || {}).value || '';
+    docsFilter.to = (document.getElementById('docs-to') || {}).value || '';
+    render();
+  }
   else if (act === 'stage-owner') { db.settings.stageOwner[el.getAttribute('data-id')] = el.value; save(); toast('اتحفظ'); }
   else if (act === 'backup-file') {
     var file = el.files && el.files[0]; if (!file) return;
