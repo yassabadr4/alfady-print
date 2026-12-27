@@ -3471,7 +3471,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2390';
+var BUILD_STAMP = 'v2026-12-27-2400';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3675,6 +3675,7 @@ function slipText(o) {
     return (i + 1) + '. ' + l.itemName + ' — ' + money(l.qty) + ' × ' + money(l.price) + ' = ' + money(num(l.qty) * num(l.price));
   }).join('\n');
   var ready = o.lines.length && o.lines.every(function (l) { return l.done; });
+  var finished = ready;   // الطلبية خلصت: مفيش استعجال ولا إيقاف ولا بلّغ جاهز
   return (db.settings.shop + ' — فرع ' + db.settings.branch + '\n' +
     (ready ? 'الشغل جاهز للاستلام ✅\n' : '') +
     'طلبية رقم: ' + o.no + '\nالتاريخ: ' + dmy(o.date) + '\nالعميل: ' + c.name + '\n\n' +
@@ -4328,10 +4329,11 @@ function viewOrder(id) {
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
       '<button class="btn" data-act="wa-slip" data-id="' + o.id + '">واتساب العميل</button>' +
       '<button class="btn" data-act="dep-edit" data-id="' + o.id + '">العربون</button>' +
-      '<button class="btn" data-act="order-rush" data-id="' + o.id + '">' + (o.rush ? 'شيل الاستعجال' : 'مستعجل') + '</button>' +
-      (ready ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">بلّغ إنه جاهز</button>' : '') +
-      '<button class="btn ' + (o.stopped ? 'gold' : 'danger') + '" data-act="order-stop" data-id="' + o.id + '">' +
-        (o.stopped ? 'تشغيل الطلبية' : 'وقف الطلبية') + '</button>' +
+      (finished ? '' :
+        '<button class="btn" data-act="order-rush" data-id="' + o.id + '">' + (o.rush ? 'شيل الاستعجال' : 'مستعجل') + '</button>' +
+        (ready ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">بلّغ إنه جاهز</button>' : '') +
+        '<button class="btn ' + (o.stopped ? 'gold' : 'danger') + '" data-act="order-stop" data-id="' + o.id + '">' +
+          (o.stopped ? 'تشغيل الطلبية' : 'وقف الطلبية') + '</button>') +
     '</div>' +
     (o.stopped ? '<div class="note red">الطلبية موقوفة — مش بتظهر في طابور المراحل.</div>' : '') +
     (unpricedCount(o) ? '<div class="note">في ' + unpricedCount(o) + ' سطر بدون سعر (مستورد من الميزان) — الإجمالي فوق مش شاملهم.</div>' : '') +
@@ -5504,6 +5506,8 @@ function handleAct(act, el, ev) {
     }
 
     case 'order-stop': {
+      var _o0 = byId(db.orders, id);
+      if (_o0 && _o0.lines.length && _o0.lines.every(function (l) { return l.done; })) { toast('الطلبية خلصت — مفيش إيقاف'); return; }
       var oo = byId(db.orders, id); if (!oo) return;
       oo.stopped = !oo.stopped;
       audit(oo, oo.stopped ? 'وقف الطلبية' : 'شغّل الطلبية');
@@ -5787,6 +5791,8 @@ function handleAct(act, el, ev) {
       break;
     }
     case 'order-rush': {
+      var _o0 = byId(db.orders, id);
+      if (_o0 && _o0.lines.length && _o0.lines.every(function (l) { return l.done; })) { toast('الطلبية خلصت — مفيش استعجال'); return; }
       var oru = byId(db.orders, id); if (!oru) return;
       oru.rush = !oru.rush;
       audit(oru, oru.rush ? 'اتعلّمت مستعجل' : 'اتشال عنها الاستعجال');
