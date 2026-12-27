@@ -333,7 +333,7 @@ function migrate(d) {
     refreshItems(d);
     d.settings.itemsVersion = ITEMS_VERSION;
   }
-  if ((d.settings.plansVersion || 0) < 2) {
+  if ((d.settings.plansVersion || 0) < 3) {
     (d.items || []).forEach(function (it) {
       var pl0 = ITEM_PLANS[String(it.code)];
       var pl = (pl0 && pl0.length) ? pl0 : EMPTY_PLAN_ITEMS[String(it.code)];
@@ -343,7 +343,35 @@ function migrate(d) {
         });
       }
     });
-    d.settings.plansVersion = 2;
+    d.settings.plansVersion = 3;
+  }
+  if ((d.settings.importFix || 0) < 1) {
+    var custByCode = {};
+    (d.customers || []).forEach(function (c) {
+      var k = String(c.code || '').replace('C-', '');
+      if (k) custByCode[k] = c.id;
+    });
+    function linkCustCode(raw) {
+      var r = String(raw || '').replace(/[^0-9]/g, '');
+      if (!r) return '';
+      var cands = [r, r.replace(/^0+/, '')];
+      if (r.length > 9) { cands.push(r.slice(0, 9)); cands.push(r.slice(-9)); }
+      for (var i = 0; i < cands.length; i++) if (custByCode[cands[i]]) return custByCode[cands[i]];
+      return '';
+    }
+    var codeRe = /كود العميل القديم:\s*([0-9]+)/;
+    (d.orders || []).forEach(function (o) {
+      if (String(o.id || '').indexOf('o-imp-') !== 0) return;
+      if (!o.lines || !o.lines.length) o.noLines = true;
+      if (!o.customerId && o.note) {
+        var m2 = codeRe.exec(o.note);
+        if (m2) {
+          var cid2 = linkCustCode(m2[1]);
+          if (cid2) o.customerId = cid2;
+        }
+      }
+    });
+    d.settings.importFix = 1;
   }
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
@@ -381,7 +409,7 @@ function migrate(d) {
       if (!l.doneStages) l.doneStages = (l.plan || []).slice(0, Math.max(0, Math.min(l.stageIdx || 0, (l.plan || []).length)));
       l.doneStages = (l.doneStages || []).map(function (k) { return k === 'internal' ? 'zankat' : k; })
         .filter(function (k, i, a) { return a.indexOf(k) === i; });
-      if (d.settings.plansVersion >= 2) {
+      if (d.settings.plansVersion >= 3) {
         var it2 = (d.items || []).filter(function (x) { return x.id === l.itemId || String(x.code) === String(l.itemCode); })[0];
         if (it2 && it2.plan && it2.plan.length) {
           l.plan = it2.plan.slice();
@@ -490,7 +518,8 @@ function docsOfOrder(o) {
     .sort(function (a, b) { return b.no - a.no; });
 }
 function orderFinished(o) {
-  return !!(o && o.lines && o.lines.length && o.lines.every(function (l) { return l.done; }));
+  if (!o || o.noLines) return false;
+  return !!(o.lines && o.lines.length && o.lines.every(function (l) { return l.done; }));
 }
 function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = lineOpenStages(l); return o.length ? o[0] : null; }
 function nextStageOf(l) { var o = lineOpenStages(l); return o.length > 1 ? o[1] : null; }
@@ -568,7 +597,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2740';
+var BUILD_STAMP = 'v2026-12-27-2750';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1226,6 +1255,7 @@ function orderState(o) {
   var open = 0;
   o.lines.forEach(function (l) { if (!l.done) open++; });
   if (o.stopped) return '<span class="badge red">موقوفة</span>';
+  if (o.noLines || !o.lines.length) return '<span class="badge gray">بدون سطور</span>';
   if (!open) return '<span class="badge green">خلصت</span>';
   return (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + '<span class="badge teal">' + open + ' سطر شغّال</span>';
 }
