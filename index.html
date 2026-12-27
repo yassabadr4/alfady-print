@@ -3110,7 +3110,7 @@ function migrate(d) {
 function load() {
   var raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
-  if (!raw) { db = seed(); save(); return db; }
+  if (!raw) { db = migrate(seed()); save(); return db; }
   try { db = JSON.parse(raw); } catch (e) { db = seed(); save(); return db; }
   if (!db || !db.orders) { db = seed(); save(); return db; }
   migrate(db);
