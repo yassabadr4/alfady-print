@@ -3258,7 +3258,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1752';
+var BUILD_STAMP = 'v2026-12-27-1755';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3476,6 +3476,10 @@ function navHTML() {
         (myRole() === 'designer'
           ? '<span class="whoami"><b>' + esc(userName()) + '</b><i>مصمم</i></span>'
           : '<label class="user-pick"><select data-act="set-user" aria-label="المصمم">' + users + '</select></label>') +
+        (isManager()
+          ? '<a class="icon-btn" href="#/team" aria-label="الحسابات" title="الحسابات">' +
+            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13A4 4 0 0 1 16 11"/></svg></a>'
+          : '') +
         '<button class="icon-btn" data-act="logout" aria-label="خروج" title="خروج">' +
           '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 17l5-5-5-5"/><path d="M20 12H9"/><path d="M12 19H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/></svg></button>' +
       '</div>' +
