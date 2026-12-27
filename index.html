@@ -615,6 +615,13 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .unpriced{color:#b3261e;font-weight:600;font-size:12px}
 .note.gold-note{background:var(--gold-soft);color:#6c4d11;border-color:#e8d9b5}
 
+/* ---------------- الأدوار ---------------- */
+.rolechk{display:flex;flex-wrap:wrap;gap:10px 16px}
+.rolechk label,.rolechk-row{display:flex;align-items:center;gap:6px;font-size:14px}
+.rolechk-row{padding:6px 0}
+.qthumb.big{max-height:220px;width:auto}
+.srow.boxrow .srow-name{font-weight:700}
+
 </style>
 </head>
 <body>
@@ -3318,10 +3325,49 @@ function nextSerial() {
   return n;
 }
 function nextCustomerCode() { var n = num(db.settings.nextCustomer) || 101; db.settings.nextCustomer = n + 1; return 'C-' + n; }
-function currentAccount() { return auth.user; }
+function teamEntry(u) {
+  if (!u) return null;
+  for (var i = 0; i < db.team.length; i++) {
+    var x = db.team[i];
+    if ((u.id && x.id === u.id) || (u.name && x.name === u.name)) return x;
+  }
+  return null;
+}
+function rolesOf(u) {
+  var t = teamEntry(u);
+  if (t && t.roles && t.roles.length) return t.roles.slice();
+  if (u && u.roles && u.roles.length) return u.roles.slice();
+  var one = (u && u.role) || (t && t.role) || '';
+  return one ? [one] : [];
+}
+function roleOf(u) { var r = rolesOf(u); return r.indexOf('manager') >= 0 ? 'manager' : (r[0] || ''); }
+function currentAccount() {
+  var a = auth.user;
+  if (!a) return null;
+  var roles = rolesOf(a);
+  return { id: a.id, name: a.name, username: a.username,
+    role: roles.indexOf('manager') >= 0 ? 'manager' : (roles[0] || a.role || ''),
+    roles: roles.length ? roles : (a.role ? [a.role] : []) };
+}
 function myRole() { var a = currentAccount(); return a ? a.role : ''; }
 function isManager() { return myRole() === 'manager'; }
-function roleLabel(r) { return r === 'manager' ? 'مدير' : (r === 'print' ? 'طباعة' : 'مصمم'); }
+function roleLabel(r) {
+  return ({ manager: 'مدير', designer: 'مصمم', code: 'تكويد + استقبال', print: 'طباعة', deliver: 'تسليم' })[r] || 'مصمم';
+}
+var BOXES = [
+  { key: 'receive', perm: 'code',    name: 'استقبال', stage: 'receive' },
+  { key: 'print',   perm: 'print',   name: 'طباعة',   stage: 'print' },
+  { key: 'deliver', perm: 'deliver', name: 'تسليم',   stage: 'deliver' }
+];
+function myPerms() {
+  var a = currentAccount();
+  if (!a) return [];
+  if (a.roles && a.roles.length) return a.roles.slice();
+  return a.role ? [a.role] : [];
+}
+function hasPerm(p) { var ps = myPerms(); return ps.indexOf('manager') >= 0 || ps.indexOf(p) >= 0; }
+function myBoxes() { return BOXES.filter(function (b) { return hasPerm(b.perm); }); }
+function boxByKey(k) { for (var i = 0; i < BOXES.length; i++) if (BOXES[i].key === k) return BOXES[i]; return null; }
 function userName() { var a = currentAccount(); if (a) return a.name; return db.settings.currentUser || '—'; }
 function viewAs() {
   var a = currentAccount();
@@ -3329,7 +3375,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2140';
+var BUILD_STAMP = 'v2026-12-27-2200';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3355,7 +3401,7 @@ function loginHTML(err) {
 }
 function matchesView(l) { var v = viewAs(); return v === 'all' || (l.designer || '') === v; }
 function openLinesView() { return openLines().filter(function (x) { return matchesView(x.line); }); }
-function designers() { return db.team.filter(function (u) { return u.role === 'designer' || u.role === 'manager'; }); }
+function designers() { return db.team.filter(function (u) { var r = rolesOf(u); return r.indexOf('designer') >= 0 || r.indexOf('manager') >= 0; }); }
 function stuckHours(stageKey) {
   var v = db.settings.stuckHours[stageKey];
   return num(v) > 0 ? num(v) : 24;
@@ -3419,8 +3465,14 @@ function waSendLink(phone, text) {
   return ph ? ('https://wa.me/' + ph + '?text=' + encodeURIComponent(text)) : ('https://wa.me/?text=' + encodeURIComponent(text));
 }
 // the single place a notification leaves the app. provider 'tap' = one-tap WhatsApp link.
+function isStaffName(n) {
+  if (!n) return false;
+  for (var i = 0; i < db.team.length; i++) if (db.team[i].name === n) return true;
+  return false;
+}
 function sendOut(who, text, link) {
   if (!who) return;
+  if (!isStaffName(who)) return;   // التنبيهات للموظفين بس — مفيش أي مسار بيوصل لرقم عميل
   var rec = {
     id: uid('n-'), to: who, text: text, link: link || '', at: Date.now(), read: false,
     phone: teamPhone(who), provider: (db.settings.notifyProvider || 'tap')
@@ -3433,6 +3485,14 @@ function sendOut(who, text, link) {
   return rec;
 }
 function notify(who, text, link) { return sendOut(who, text, link); }
+function deliverOwner() {
+  var so = (db.settings.stageOwner && db.settings.stageOwner['deliver']) || '';
+  if (so) return so;
+  var t = db.team.filter(function (u) { return rolesOf(u).indexOf('deliver') >= 0; })[0];
+  if (t) return t.name;
+  var m = db.team.filter(function (u) { return rolesOf(u).indexOf('manager') >= 0; })[0];
+  return m ? m.name : '';
+}
 function waPrompt(title, entries) {
   entries = (entries || []).filter(function (e) { return e && e.name; });
   if (!entries.length) return;
@@ -3440,7 +3500,8 @@ function waPrompt(title, entries) {
     var phone = e.phone || teamPhone(e.name);
     var btn = phone
       ? '<a class="btn primary" href="' + waSendLink(phone, e.text) + '" target="_blank" rel="noopener">واتساب لـ ' + esc(e.name) + '</a>'
-      : '<span class="hint">مفيش موبايل لـ ' + esc(e.name) + ' — ضيفه من الحسابات</span>';
+      : '<span class="hint">مفيش موبايل لـ ' + esc(e.name) + ' — ضيفه من الحسابات</span>' +
+        (isManager() ? '<a class="btn sm" href="#/team">ضيف الموبايل</a>' : '');
     return '<div class="waprompt-row"><div><b>' + esc(e.name) + '</b><i>' + esc(e.text) + '</i></div>' + btn + '</div>';
   }).join('');
   openModal(title, '<div class="waprompt">' + rows + '</div>', '<button class="btn" data-act="modal-close">تمام</button>');
@@ -3584,6 +3645,9 @@ var NAV = [
   ['#/new', 'طلبية جديدة', 'new'],
   ['#/orders', 'الطلبيات', 'orders'],
   ['#/stages', 'المراحل', 'stages'],
+  ['#/box/receive', 'استقبال', 'receive'],
+  ['#/box/print', 'طباعة', 'print'],
+  ['#/box/deliver', 'تسليم', 'deliver'],
   ['#/board', 'متابعة الشغل', 'board'],
   ['#/reports', 'التقارير', 'reports'],
   ['#/close', 'تقفيل اليوم', 'close'],
@@ -3595,6 +3659,7 @@ var ICONS = {
   orders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   new: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   stages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 12 4l9 4.5v7L12 20l-9-4.5v-7Z"/><path d="M3 8.5 12 13l9-4.5"/><path d="M12 13v7"/></svg>',
   board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'
 };
 var TABS = [
@@ -3617,13 +3682,16 @@ function navHTML() {
   var navList = NAV.slice();
   if (isManager()) navList.splice(navList.length - 1, 0, ['#/team', 'الحسابات', 'team']);
   var links = navList.filter(function (it) {
+    if (it[2] === 'receive') return hasPerm('code');
+    if (it[2] === 'print') return hasPerm('print');
+    if (it[2] === 'deliver') return hasPerm('deliver');
     if (isManager()) return true;
     if (it[2] === 'reports' || it[2] === 'data' || it[2] === 'team') return false;
     if (it[2] === 'new') return false;
     return true;
   }).map(function (it) {
     var active = it[2] === on || (it[2] === 'team' && on === 'team') || (it[2] === 'orders' && on === 'order') ||
-      (it[2] === 'stages' && on === 'stage') ||
+      (it[2] === 'stages' && on === 'stage') || (it[2] === 'box' && false) ||
       (it[2] === 'data' && ['customers', 'items', 'types', 'team', 'settings'].indexOf(on) >= 0);
     return '<a href="' + it[0] + '" class="' + (active ? 'on' : '') + '">' + it[1] + '</a>';
   }).join('');
@@ -3653,8 +3721,9 @@ function navHTML() {
       '</div>' +
       '<nav class="nav">' + links + '</nav>' +
     '</header>' +
-    '<nav class="tabbar">' + TABS.map(function (t) {
-      var active = t[2] === on || (t[2] === 'orders' && on === 'order') || (t[2] === 'stages' && on === 'stage');
+    '<nav class="tabbar">' + tabsForMe().map(function (t) {
+      var active = t[2] === on || (t[2] === 'orders' && on === 'order') || (t[2] === 'stages' && on === 'stage') ||
+        (t[2] === 'box' && on === 'box' && t[0] === '#/box/' + route.id);
       if (t[2] === 'new') {
         if (!isManager()) return '';
         return '<a href="' + t[0] + '" class="tab-add" aria-label="طلبية جديدة"><span>' + ICONS.new + '</span></a>';
@@ -3662,6 +3731,14 @@ function navHTML() {
       return '<a href="' + t[0] + '" class="' + (active ? 'on' : '') + '">' +
         '<i class="ti">' + ICONS[t[2]] + '</i><span class="tl">' + t[1] + '</span></a>';
     }).join('') + '</nav>';
+}
+function tabsForMe() {
+  var boxes = myBoxes();
+  if (isManager() || !boxes.length) return TABS;
+  var out = TABS.filter(function (t) { return t[2] !== 'stages'; });
+  var bx = boxes[0];
+  out.splice(3, 0, ['#/box/' + bx.key, bx.name, 'box']);
+  return out;
 }
 function dataTabsHTML() {
   return '<div class="subtabs">' + DATA_TABS.map(function (t) {
@@ -3701,6 +3778,7 @@ function render() {
     case 'settings': body = viewSettings(); break;
     case 'close': body = viewClose(); break;
     case 'workshop': body = viewWorkshop(); break;
+    case 'box': body = viewBox(route.id); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
   }
@@ -3772,6 +3850,13 @@ function viewHome() {
   var due = 0;
   db.orders.forEach(function (o) { if (!o.stopped && !isImported(o)) due += Math.max(0, orderTotal(o) - num(o.deposit)); });
   var counts = stageCounts();
+  var boxRows = myBoxes().map(function (bx) {
+    var n = boxQueue(bx.stage).length;
+    return '<a class="srow boxrow" href="#/box/' + bx.key + '">' +
+      '<span class="srow-name">صندوق ' + esc(bx.name) + '</span>' +
+      '<span class="srow-n">' + n + '</span>' +
+      '<span class="srow-go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
+  }).join('');
   var stageRows = STAGES.map(function (s) {
     var n = counts[s.key] || 0;
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
@@ -3803,6 +3888,8 @@ function viewHome() {
       '</div>' +
     '</div>' +
     (stopped.length ? '<div class="note">فيه ' + stopped.length + ' طلبية موقوفة. <a href="#/orders">شوفها</a></div>' : '') +
+    (boxRows ? '<div class="sec"><h2>الصناديق بتاعتك</h2><span class="sec-sub">اضغط على الصندوق تشوف اللي مستني</span></div>' +
+      '<div class="stage-list">' + boxRows + '</div>' : '') +
     '<div class="sec"><h2>الشغل واقف فين</h2><span class="sec-sub">اضغط على مرحلة تشوف طابورها</span></div>' +
     '<div class="stage-list">' + stageRows + '</div>' +
     '<div class="sec"><h2>آخر الطلبيات</h2><a class="sec-link" href="#/orders">الكل</a></div>' +
@@ -4443,6 +4530,72 @@ function workshopQueue(key) {
     return hoursInStage(b) - hoursInStage(a);
   });
 }
+function boxQueue(stage) {
+  return orderLines().filter(function (x) {
+    return !x.line.done && !x.order.stopped && currentStage(x.line) === stage;
+  }).sort(function (a, b) {
+    var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
+    if (ra !== rb) return rb - ra;
+    return hoursInStage(b) - hoursInStage(a);
+  });
+}
+function viewBox(key) {
+  var b = boxByKey(key);
+  if (!b) return '<div class="card"><div class="card-body empty">صندوق غير معروف</div></div>';
+  if (!hasPerm(b.perm)) return '<div class="card"><div class="card-body empty">الصندوق ده مش من شغلك.</div></div>';
+  var q = boxQueue(b.stage);
+  var owner = db.settings.stageOwner[b.stage] || '';
+  var cards = q.map(function (x) {
+    var l = x.line, o = x.order, c = cust(o.customerId);
+    var hrs = hoursInStage(x);
+    var days = hrs / 24;
+    var age = days > 60 ? ('قديم' + (o.date ? ' · ' + o.date : '')) : (hrs >= 24 ? Math.floor(days) + ' يوم' : Math.round(hrs) + ' ساعة');
+    var nextIdx = l.stageIdx + 1;
+    var nextTxt = nextIdx < l.plan.length ? stageName(l.plan[nextIdx]) : 'إغلاق السطر';
+    var head = '<div class="qhead">' +
+        '<div class="qqty">' + money(l.qty) + '</div>' +
+        '<div class="qmain"><b>' + esc(l.itemName) + '</b>' +
+          '<i>' + (o.customerId ? esc(c.name) : 'بدون عميل') + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i></div>' +
+        '<div class="qage' + (hrs > stuckHours(b.stage) ? ' over' : '') + '">' + age + '</div></div>';
+    var acts = '';
+    if (key === 'receive') {
+      acts = '<button class="btn primary big" data-act="line-record" data-id="' + l.id + '">تم الاستقبال ← ' + esc(nextTxt) + '</button>' +
+             '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>';
+    } else if (key === 'print') {
+      acts = '<button class="btn primary big" data-act="line-record" data-id="' + l.id + '">خلصت ← ' + esc(nextTxt) + '</button>' +
+             '<button class="btn danger" data-act="reprint" data-id="' + l.id + '">إعادة طباعة' + (reprintCount(l) ? ' (' + reprintCount(l) + ')' : '') + '</button>';
+    } else {
+      var rem = Math.max(0, orderTotal(o) - num(o.deposit));
+      acts = '<button class="btn primary big" data-act="line-record" data-id="' + l.id + '">تم التسليم</button>' +
+             (o.customerId ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">واتساب جاهز</button>' : '') +
+             '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>';
+    }
+    var extra = '';
+    if (key === 'receive') {
+      extra = (l.desc ? '<div class="qdesc">' + esc(l.desc) + '</div>' : '') +
+              (l.note ? '<div class="qdesc">' + esc(l.note) + '</div>' : '') +
+              (l.image ? '<img class="qthumb" src="' + l.image + '" alt="">' : '<div class="qdesc">مفيش صورة تصميم مرفوعة</div>');
+    } else if (key === 'print') {
+      extra = (l.image ? '<img class="qthumb big" src="' + l.image + '" alt="">' : '<div class="qdesc">مفيش صورة تصميم مرفوعة</div>') +
+              (l.desc ? '<div class="qdesc">' + esc(l.desc) + '</div>' : '') +
+              (l.material ? '<div class="qdesc">الخامة: ' + esc(l.material) + '</div>' : '') +
+              '<div class="qdesc">المصمم: ' + esc(l.designer || '—') + '</div>';
+    } else {
+      var rem2 = Math.max(0, orderTotal(o) - num(o.deposit));
+      extra = '<div class="qdesc">' + (o.customerId ? esc(c.phone || 'بدون رقم') : 'بدون عميل متسجل') + '</div>' +
+              '<div class="qdesc">الباقي: <b>' + money(rem2) + '</b>' + (unpricedCount(o) ? ' (في سطر بدون سعر)' : '') + '</div>';
+    }
+    return '<div class="qcard ws-card' + (o.rush ? ' rush' : '') + '">' + head + extra + '<div class="qacts">' + acts + '</div></div>';
+  }).join('');
+  var mine = myBoxes().map(function (x) {
+    return '<a class="chip ' + (x.key === key ? 'on' : '') + '" href="#/box/' + x.key + '">' + esc(x.name) + '</a>';
+  }).join('');
+  return '<div class="page-head"><div><h1>صندوق ' + esc(b.name) + '</h1>' +
+      '<div class="sub">' + q.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
+      '<div class="grow"></div><a class="btn sm" href="#/stages">كل المراحل</a></div>' +
+    (myBoxes().length > 1 ? '<div class="filters">' + mine + '</div>' : '') +
+    '<div class="ws-list">' + (cards || '<div class="empty">مفيش شغل واقف في الصندوق ده</div>') + '</div>';
+}
 function viewWorkshop() {
   if (!wsStage) wsStage = myRole() === 'print' ? 'print' : 'print';
   var chips = STAGES.map(function (st) {
@@ -4649,12 +4802,9 @@ function viewTeam() {
     var me = auth.user && u.id === auth.user.id;
     return '<div class="orow"><span class="orow-no">' + esc((u.name || '?').charAt(0)) + '</span>' +
       '<span class="orow-main"><b>' + esc(u.name) + (me ? ' <i class="me">(انت)</i>' : '') + '</b>' +
-        '<i>@' + esc(u.username) + ' · ' + roleLabel(u.role) + (teamPhone(u.name) ? ' · ' + esc(teamPhone(u.name)) : ' · مفيش موبايل') + '</i></span>' +
+        '<i>@' + esc(u.username) + ' · ' + esc(rolesOf(u).map(roleLabel).join(' + ')) + (teamPhone(u.name) ? ' · ' + esc(teamPhone(u.name)) : ' · مفيش موبايل') + '</i></span>' +
       '<span class="orow-side">' +
-        '<select data-act="team-role" data-id="' + u.id + '">' +
-          ['manager', 'designer', 'print'].map(function (r) {
-            return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleLabel(r) + '</option>';
-          }).join('') + '</select>' +
+        '<button class="btn sm" data-act="team-roles" data-id="' + u.id + '">الأدوار</button>' +
         '<button class="btn sm" data-act="team-phone" data-name="' + esc(u.name) + '">الموبايل</button>' +
         '<button class="btn sm" data-act="team-reset" data-id="' + u.id + '">كلمة السر</button>' +
         (me ? '' : '<button class="btn sm danger" data-act="team-del" data-id="' + u.id + '">حذف</button>') +
@@ -4669,8 +4819,14 @@ function viewTeam() {
       '<label class="fld"><span>اسم المستخدم</span><input id="ntm-user" dir="ltr" placeholder="username" autocomplete="off"></label>' +
       '<label class="fld"><span>كلمة السر</span><input id="ntm-pass" dir="ltr" placeholder="٦ حروف على الأقل" autocomplete="new-password"></label>' +
       '<label class="fld"><span>رقم الموبايل (لتنبيه واتساب)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
-      '<label class="fld"><span>الدور</span><select id="ntm-role"><option value="designer">مصمم</option>' +
-        '<option value="print">طباعة</option><option value="manager">مدير</option></select></label>' +
+      '<label class="fld wide"><span>الأدوار (يقدر ياخد أكتر من دور)</span>' +
+        '<span class="rolechk">' +
+          '<label><input type="checkbox" id="ntm-r-designer" checked> مصمم</label>' +
+          '<label><input type="checkbox" id="ntm-r-code"> تكويد + استقبال</label>' +
+          '<label><input type="checkbox" id="ntm-r-print"> طباعة</label>' +
+          '<label><input type="checkbox" id="ntm-r-deliver"> تسليم</label>' +
+          '<label><input type="checkbox" id="ntm-r-manager"> مدير</label>' +
+        '</span></label>' +
       '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button>' +
         '<button class="btn" data-act="team-bulk">اعمل حسابات لكل الفريق</button>' +
         '<span class="err" id="team-err"></span></div></div></div>' +
@@ -5152,7 +5308,7 @@ function handleAct(act, el, ev) {
       };
       db.orders.push(o);
       o.lines.forEach(function (l) {
-        if (l.designer) notify(l.designer, 'تم تسجيل أوردر: ' + l.itemName + ' — طلبية ' + o.no + ' (' + money(num(l.qty) * num(l.price)) + ')', '#/order/' + o.id);
+        if (l.designer) notify(l.designer, 'تم تسجيل أوردر باسمك يا ' + l.designer + ': ' + l.itemName + ' — طلبية ' + o.no + ' · مرحلة ' + stageName(l.plan[l.stageIdx] || l.plan[0]) + ' · كمية ' + money(l.qty), '#/order/' + o.id);
       });
       save();
       draft = newDraft(); saveDraft();
@@ -5160,7 +5316,7 @@ function handleAct(act, el, ev) {
       toast('اتحفظت طلبية ' + o.no);
       waPrompt('اتحفظت طلبية ' + o.no + ' — بلّغ اللي متسجل عليهم',
         o.lines.map(function (l) {
-          return l.designer ? { name: l.designer, text: 'تم تسجيل أوردر: ' + l.itemName + ' — طلبية ' + o.no } : null;
+          return l.designer ? { name: l.designer, text: 'تم تسجيل أوردر باسمك يا ' + l.designer + ': ' + l.itemName + ' — طلبية ' + o.no + ' · مرحلة ' + stageName(l.plan[l.stageIdx] || l.plan[0]) + ' · كمية ' + money(l.qty) } : null;
         }));
       break;
     }
@@ -5231,7 +5387,7 @@ function handleAct(act, el, ev) {
         var arrived = l.plan[l.stageIdx];
         var ownerOfStage = db.settings.stageOwner[arrived] || '';
         if (!ownerOfStage) {
-          var byRole = db.team.filter(function (u) { return u.role === 'print'; })[0];
+          var byRole = db.team.filter(function (u) { return rolesOf(u).indexOf('print') >= 0; })[0];
           ownerOfStage = byRole ? byRole.name : '';
         }
         if (ownerOfStage) {
@@ -5241,7 +5397,8 @@ function handleAct(act, el, ev) {
       }
       var promptEntries = [];
       if (l.done || l.plan[l.stageIdx] === 'deliver') {
-        notify('يسى البدري', 'جاهز للتسليم: ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
+        var dlv = deliverOwner();
+        if (dlv) notify(dlv, 'جاهز للتسليم يا ' + dlv + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
         var cc = cust(hit.order.customerId);
         promptEntries.push({ name: (cc.name || 'العميل') + ' — العميل', phone: cc.phone || '', text: readyMsg(hit.order, l) });
       }
@@ -5393,6 +5550,8 @@ function handleAct(act, el, ev) {
     }
     case 'wa-ready': {
       var orr = byId(db.orders, id); if (!orr) return;
+      var atDeliver = orr.lines.some(function (l) { return l.done || l.plan[l.stageIdx] === 'deliver'; });
+      if (!atDeliver) { toast('الطلب لسه مش جاهز — العميل مبيتبعتلهوش غير رسالة الجاهزية'); return; }
       var cw = cust(orr.customerId);
       var rem = Math.max(0, orderTotal(orr) - num(orr.deposit));
       var msg = db.settings.shop + '\nأهلاً ' + cw.name + '، شغل طلبية رقم ' + orr.no + ' جاهز للاستلام ✅' +
@@ -5507,8 +5666,11 @@ function handleAct(act, el, ev) {
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; loginErr = '';
         authForm = { name: '', user: '', pass: '' };
         if (r.user.role === 'manager') db.settings.viewAs = 'all';
-        if (!db.team.filter(function (u) { return u.name === r.user.name; }).length) {
-          db.team.push({ id: r.user.id, name: r.user.name, role: r.user.role });
+        var tEnt = db.team.filter(function (u) { return u.name === r.user.name; })[0];
+        if (!tEnt) {
+          db.team.push({ id: r.user.id, name: r.user.name, role: r.user.role, roles: (r.user.roles && r.user.roles.length ? r.user.roles : [r.user.role]) });
+        } else if (r.user.roles && r.user.roles.length && !(tEnt.roles && tEnt.roles.length)) {
+          tEnt.roles = r.user.roles.slice();
         }
         if (r.db && r.db.orders) { db = migrate(r.db); saveLocal(); }
         else { pushNow(); }
@@ -5622,11 +5784,44 @@ function handleAct(act, el, ev) {
     case 'team-new': {
       var tn = val('ntm-name').trim(), tu = val('ntm-user').trim(), tp = val('ntm-pass');
       if (!tn || !tu || tp.length < 6) { var te = document.getElementById('team-err'); if (te) te.textContent = 'الاسم واسم المستخدم وكلمة سر ٦ حروف'; return; }
-      api('users.create', { name: tn, username: tu, password: tp, role: val('ntm-role') }).then(function (r) {
+      var roles = [];
+      [['designer', 'ntm-r-designer'], ['code', 'ntm-r-code'], ['print', 'ntm-r-print'], ['deliver', 'ntm-r-deliver'], ['manager', 'ntm-r-manager']].forEach(function (x) {
+        var cb = document.getElementById(x[1]);
+        if (cb && cb.checked) roles.push(x[0]);
+      });
+      if (!roles.length) { var te0 = document.getElementById('team-err'); if (te0) te0.textContent = 'اختار دور واحد على الأقل'; return; }
+      api('users.create', { name: tn, username: tu, password: tp, role: roles[0], roles: roles }).then(function (r) {
         if (!r || !r.ok) { var te2 = document.getElementById('team-err'); if (te2) te2.textContent = (r && r.error) || 'مش عارف'; return; }
-        db.team.push({ id: r.user.id, name: tn, role: val('ntm-role'), phone: val('ntm-phone').trim() });
+        db.team.push({ id: r.user.id, name: tn, role: roles[0], roles: roles, phone: val('ntm-phone').trim() });
         save(); acctList = null; render(); toast('اتعمل حساب ' + tn);
       });
+      break;
+    }
+    case 'team-roles': {
+      var ru = (acctList || []).filter(function (x) { return x.id === id; })[0];
+      if (!ru) return;
+      var cur = rolesOf(ru);
+      var opts = [['designer', 'مصمم'], ['code', 'تكويد + استقبال'], ['print', 'طباعة'], ['deliver', 'تسليم'], ['manager', 'مدير']].map(function (x) {
+        return '<label class="rolechk-row"><input type="checkbox" data-role="' + x[0] + '"' + (cur.indexOf(x[0]) >= 0 ? ' checked' : '') + '> ' + x[1] + '</label>';
+      }).join('');
+      openModal('أدوار ' + ru.name, '<div class="rolechk">' + opts + '</div>' +
+        '<div class="hint" style="margin-top:10px">المدير بيشوف كل حاجة. تكويد+استقبال بيفتح صندوق الاستقبال، وطباعة صندوق الطباعة، وتسليم صندوق التسليم.</div>',
+        '<button class="btn primary" data-act="team-roles-save" data-id="' + ru.id + '">حفظ</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'team-roles-save': {
+      var picked = [];
+      [].forEach.call(document.querySelectorAll('#modal-root [data-role]'), function (cb) {
+        if (cb.checked) picked.push(cb.getAttribute('data-role'));
+      });
+      if (!picked.length) { toast('اختار دور واحد على الأقل'); return; }
+      var ru2 = (acctList || []).filter(function (x) { return x.id === id; })[0] || {};
+      var tm2 = db.team.filter(function (x) { return x.id === id || (ru2.name && x.name === ru2.name); })[0];
+      if (!tm2) { tm2 = { id: id, name: ru2.name || '', role: picked[0] }; db.team.push(tm2); }
+      tm2.roles = picked;
+      tm2.role = (picked.indexOf('manager') >= 0 ? 'manager' : picked[0]);
+      save(); closeModal(); acctList = null; render(); toast('اتحفظت الأدوار');
       break;
     }
     case 'team-del': {
@@ -5778,6 +5973,8 @@ function jobTypeName(id) { var j = jobType(id); return j ? j.name : '—'; }
 document.addEventListener('click', function (ev) {
   var el = ev.target.closest('[data-act]');
   if (!el) return;
+  if (el.getAttribute('data-act') === 'modal-backdrop' && ev.target !== el &&
+      ev.target.closest('input,select,textarea,label,button,a')) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
        'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image'].indexOf(act) >= 0) return;
