@@ -2930,7 +2930,7 @@ var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
-var SYNC_URL = 'https://script.google.com/macros/s/AKfycby7ZHWh1Jt9RWfjXM4AKXNxMnrlBKavJaOOX7BFOrf9gzC9a9T2HH7yYGejE2X98tu3/exec';
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycbxiQQCOEK__yEMN6jhbS5HKLeEz3PH1c1m5onx9fP5ONLUi9nbz_3F_rECcGtq4Q6My/exec';
 var TOKEN_KEY = 'alfady.token';
 var auth = { token: '', user: null, accounts: -1 };
 function api(action, extra) {
@@ -4826,7 +4826,10 @@ function handleAct(act, el, ev) {
       var lu = val('lg-user').trim(), lp = val('lg-pass');
       if (!lu || !lp) { loginErr = 'اكتب اسم المستخدم وكلمة السر'; render(); break; }
       api('login', { username: lu, password: lp }).then(function (r) {
-        if (!r || !r.ok) { loginErr = (r && r.error) || 'مش عارف ادخل'; render(); return; }
+        if (!r || !r.ok) {
+          loginErr = (r && r.locked) ? ((r.error || 'الحساب مقفول') ) : ((r && r.error) || 'مش عارف ادخل');
+          render(); return;
+        }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; loginErr = '';
         if (!db.team.filter(function (u) { return u.name === r.user.name; }).length) {
           db.team.push({ id: r.user.id, name: r.user.name, role: r.user.role });
