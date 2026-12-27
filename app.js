@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2640';
+var BUILD_STAMP = 'v2026-12-27-2670';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1041,6 +1041,7 @@ function parseRoute() {
   if ((route.name === 'order' || route.name === 'print') && !route.id) route.name = 'orders';
 }
 
+var pendingItemOpen = '';
 function render() {
   parseRoute();
   var body = '';
@@ -1072,6 +1073,10 @@ function render() {
     case 'waiting': body = viewWaiting(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
+  }
+  if (pendingItemOpen && route.name === 'items') {
+    var pio = pendingItemOpen; pendingItemOpen = '';
+    setTimeout(function () { editItemModal(pio); }, 30);
   }
   if (route.name === 'status') {
     document.getElementById('app').innerHTML = '<main class="page">' + body + '</main>';
@@ -2177,29 +2182,59 @@ function viewNotifs() {
 
 /* --------------------------------- بحث ---------------------------------- */
 function viewSearch(q) {
-  q = q || '';
+  q = String(q || '').trim();
   var low = q.toLowerCase();
+  var nq = normNo(q);
+  var LIM = 20;
   var os = db.orders.filter(function (o) {
     var c = cust(o.customerId);
-    return (o.no + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '')).toLowerCase().indexOf(low) >= 0;
-  });
+    var hay = (o.no + ' ' + (o.mizanNo || '') + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (c.mobile || '')).toLowerCase();
+    if (hay.indexOf(low) >= 0) return true;
+    return nq && (normNo(o.no).indexOf(nq) === 0 || normNo(o.mizanNo).indexOf(nq) === 0);
+  }).sort(function (a, b) { return b.no - a.no; });
   var cs = db.customers.filter(function (c) {
-    return (c.name + ' ' + c.code + ' ' + (c.phone || '')).toLowerCase().indexOf(low) >= 0;
+    var hay = (c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (c.mobile || '')).toLowerCase();
+    if (hay.indexOf(low) >= 0) return true;
+    return nq && normNo(String(c.code || '').replace('C-', '')) === nq;
   });
-  return '<div class="page-head"><div><h1>نتيجة البحث</h1><div class="sub">' + esc(q) + '</div></div></div>' +
-    '<div class="sec"><h2>طلبيات</h2></div>' +
-    '<div class="olist">' + (os.map(function (o) {
-      return '<a class="orow" href="#/order/' + o.id + '"><span class="orow-no">' + o.no + '</span>' +
-        '<span class="orow-main"><b>' + esc(cust(o.customerId).name) + '</b><i>' + dmy(o.date) + '</i></span>' +
-        '<span class="orow-side">' + orderState(o) + '</span></a>';
-    }).join('') || '<div class="empty">مفيش طلبيات</div>') + '</div>' +
-    '<div class="sec"><h2>عملاء</h2></div>' +
-    '<div class="olist">' + (cs.map(function (c) {
-      return '<a class="orow" href="#/customers"><span class="orow-no">' + esc(c.code.replace('C-', '')) + '</span>' +
-        '<span class="orow-main"><b>' + esc(c.name) + '</b><i>' + esc(c.phone || '') + '</i></span></a>';
-    }).join('') || '<div class="empty">مفيش عملاء</div>') + '</div>';
+  var its = db.items.filter(function (it) {
+    var hay = (it.name + ' ' + (it.code || '') + ' ' + (it.sym || '')).toLowerCase();
+    return hay.indexOf(low) >= 0;
+  });
+  function more(n) {
+    return n > LIM ? '<div class="hint" style="margin:2px 0 8px">بيتعرض ' + LIM + ' من ' + n + ' — زوّد حرفين في البحث</div>' : '';
+  }
+  var orderRows = os.slice(0, LIM).map(function (o) {
+    var c = cust(o.customerId);
+    var rem = Math.max(0, orderTotal(o) - num(o.deposit));
+    return '<a class="orow" href="#/order/' + o.id + '">' +
+      '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
+      '<span class="orow-main"><b>' + esc(c.name) + '</b><i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر</i></span>' +
+      '<span class="orow-side">' + orderState(o) + (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '') + '</span></a>';
+  }).join('');
+  var custRowsH = cs.slice(0, LIM).map(function (c) {
+    var mine = db.orders.filter(function (o) { return o.customerId === c.id; });
+    var open = 0;
+    mine.forEach(function (o) { open += o.lines.filter(function (l) { return !l.done; }).length; });
+    return '<a class="orow" href="#/customer/' + c.id + '">' +
+      '<span class="orow-no">' + esc(String(c.code || '').replace('C-', '')) + '</span>' +
+      '<span class="orow-main"><b>' + esc(c.name) + '</b><i>' + esc(c.phone || c.mobile || 'بدون رقم') + '</i></span>' +
+      '<span class="orow-side"><span class="badge gray">' + mine.length + ' طلبية</span>' + (open ? '<i class="rem">' + open + ' شغّال</i>' : '') + '</span></a>';
+  }).join('');
+  var itemRows = its.slice(0, LIM).map(function (it) {
+    return '<a class="orow" href="#" data-act="item-open" data-id="' + it.id + '">' +
+      '<span class="orow-no">' + esc(it.code || '') + (it.sym ? '<i class="mz">' + esc(it.sym) + '</i>' : '') + '</span>' +
+      '<span class="orow-main"><b>' + esc(it.name) + '</b><i>' + ((it.plan && it.plan.length) ? it.plan.length + ' مرحلة' : 'بدون مراحل') + '</i></span>' +
+      '<span class="orow-side">' + (it.price ? '<b class="num">' + money(it.price) + '</b>' : '<span class="muted">سعر مفتوح</span>') + '</span></a>';
+  }).join('');
+  var nothing = (!os.length && !cs.length && !its.length);
+  return '<div class="page-head"><div><h1>نتيجة البحث</h1><div class="sub">' + esc(q) + ' — ' +
+      os.length + ' طلبية · ' + cs.length + ' عميل · ' + its.length + ' صنف</div></div></div>' +
+    (nothing ? '<div class="card"><div class="card-body empty">مفيش حاجة بالاسم أو الرقم ده — جرب رقم الطلبية، رقم الميزان، كود العميل، أو اسم الصنف</div></div>' : '') +
+    (os.length ? '<div class="sec"><h2>طلبيات</h2></div>' + more(os.length) + '<div class="olist">' + orderRows + '</div>' : '') +
+    (cs.length ? '<div class="sec"><h2>عملاء</h2></div>' + more(cs.length) + '<div class="olist">' + custRowsH + '</div>' : '') +
+    (its.length ? '<div class="sec"><h2>أصناف</h2></div>' + more(its.length) + '<div class="olist">' + itemRows + '</div>' : '');
 }
-
 /* -------------------------------- البيانات ------------------------------- */
 var custFilter = { q: '' };
 var CUST_SHOW = 300;
@@ -3481,6 +3516,7 @@ function handleAct(act, el, ev) {
       save(); render(); toast('اتضاف العميل'); break;
     }
     case 'cust-edit': editCustomerModal(id); break;
+    case 'item-open': pendingItemOpen = id; go('#/items'); break;
     case 'cust-new-order': {
       var cn = byId(db.customers, id); if (!cn) return;
       loadDraft();
