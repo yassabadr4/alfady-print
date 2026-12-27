@@ -634,6 +634,7 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .prow-ok{color:var(--ok);font-weight:700;width:18px;text-align:center}
 .prow-no{color:var(--muted);font-size:11.5px;width:34px;text-align:center}
 @media (max-width:520px){.prow-in{width:126px}}
+.qmain .planline{display:block;margin-top:4px;font-size:12px;color:var(--muted);font-style:normal}
 
 </style>
 </head>
@@ -3340,6 +3341,22 @@ function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.pric
 function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
 function currentStage(l) { if (l.done || !l.plan || !l.plan.length) return null; return l.plan[l.stageIdx] || null; }
+/* الاستقبال مرحلة موجودة بس مش إلزامية: السطر بيعديها لوحده */
+var SKIP_STAGES = { receive: 1 };
+function nextStageIdx(l, from) {
+  var i = (from === undefined ? l.stageIdx : from) + 1;
+  while (i < l.plan.length && SKIP_STAGES[l.plan[i]]) i++;
+  return i;
+}
+function nextStageOf(l) {
+  if (!l.plan || l.done) return null;
+  var i = nextStageIdx(l, l.stageIdx);
+  return i < l.plan.length ? l.plan[i] : null;
+}
+function stageLabel(l) {
+  var cur = currentStage(l), nxt = nextStageOf(l);
+  return 'دلوقتي: ' + (cur ? stageName(cur) : '—') + ' · اللي بعده: ' + (nxt ? stageName(nxt) : 'إغلاق السطر');
+}
 function stageCounts() {
   var c = {};
   STAGES.forEach(function (s) { c[s.key] = 0; });
@@ -3404,7 +3421,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2310';
+var BUILD_STAMP = 'v2026-12-27-2330';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3447,11 +3464,45 @@ function stuckHours(stageKey) {
   var v = db.settings.stuckHours[stageKey];
   return num(v) > 0 ? num(v) : 24;
 }
-function hoursInStage(x) {
+function tsMs(v) {
+  var n = num(v);
+  if (!n || n <= 0) return null;
+  return n < 1e12 ? n * 1000 : n;      // أرقام قديمة بالثواني تتحول لميلي ثانية
+}
+function dateMs(s) {
+  if (!s) return null;
+  var t = Date.parse(String(s).length === 10 ? String(s) + 'T00:00:00' : String(s));
+  return isFinite(t) ? t : null;
+}
+function lineSince(x) {
   var l = x.line;
-  var last = l.history.length ? l.history[l.history.length - 1] : null;
-  var since = last ? last.at : x.order.createdAt || new Date(x.order.date + 'T00:00:00').getTime();
+  var last = (l.history && l.history.length) ? l.history[l.history.length - 1] : null;
+  var t = last ? tsMs(last.at) : null;
+  if (t) return t;
+  t = tsMs(x.order.createdAt);
+  if (t) return t;
+  return dateMs(x.order.date);
+}
+function hoursInStage(x) {
+  var since = lineSince(x);
+  if (since === null) return 0;
   return Math.max(0, (Date.now() - since) / 3600000);
+}
+function ageText(hrs) {
+  if (hrs === null || hrs === undefined || !isFinite(hrs) || hrs < 0) return '';
+  if (hrs < 1) return 'دلوقتي';
+  if (hrs < 24) return Math.round(hrs) + ' ساعة';
+  var d = Math.floor(hrs / 24);
+  if (d < 60) return d + ' يوم';
+  if (d < 365) return Math.round(d / 30) + ' شهر';
+  var y = Math.floor(d / 365), m = Math.round((d % 365) / 30);
+  return y + ' سنة' + (m ? ' و' + m + ' شهر' : '');
+}
+/* لو التاريخ مش معروف بنعرض ولا حاجة بدل رقم غلط */
+function stageAge(x) {
+  var since = lineSince(x);
+  if (since === null) return '';
+  return ageText((Date.now() - since) / 3600000);
 }
 function findCustomer(text) {
   var t = String(text || '').trim();
@@ -3526,14 +3577,17 @@ function sendOut(who, text, link) {
   return rec;
 }
 function notify(who, text, link) { return sendOut(who, text, link); }
-function deliverOwner() {
-  var so = (db.settings.stageOwner && db.settings.stageOwner['deliver']) || '';
+var STAGE_PERM = { receive: 'code', print: 'print', deliver: 'deliver' };
+function stageOwnerName(stage) {
+  var so = (db.settings.stageOwner && db.settings.stageOwner[stage]) || '';
   if (so) return so;
-  var t = db.team.filter(function (u) { return rolesOf(u).indexOf('deliver') >= 0; })[0];
+  var perm = STAGE_PERM[stage] || 'print';
+  var t = db.team.filter(function (u) { return rolesOf(u).indexOf(perm) >= 0; })[0];
   if (t) return t.name;
   var m = db.team.filter(function (u) { return rolesOf(u).indexOf('manager') >= 0; })[0];
   return m ? m.name : '';
 }
+function deliverOwner() { return stageOwnerName('deliver'); }
 function waPrompt(title, entries) {
   entries = (entries || []).filter(function (e) { return e && e.name; });
   if (!entries.length) return;
@@ -4303,20 +4357,19 @@ function viewStage(key) {
   var owner = db.settings.stageOwner[key] || '';
   var cards = q.map(function (x) {
     var l = x.line, o = x.order, c = cust(o.customerId);
-    var nextIdx = l.stageIdx + 1;
-    var nextTxt = nextIdx < l.plan.length ? stageName(l.plan[nextIdx]) : 'إغلاق السطر';
+    var nextTxt = nextStageOf(l) ? stageName(nextStageOf(l)) : 'إغلاق السطر';
     var hrs = hoursInStage(x);
     var late = hrs > stuckHours(key);
-    var days = Math.floor(hrs / 24);
-    var age = days >= 1 ? days + ' يوم' : Math.round(hrs) + ' ساعة';
+    var age = stageAge(x);
     return '<div class="qcard' + (late ? ' late' : '') + (o.rush ? ' rush' : '') + '">' +
       '<div class="qhead">' +
         '<div class="qqty">' + money(l.qty) + '</div>' +
         '<div class="qmain">' +
           '<b>' + esc(l.itemName) + '</b>' +
           '<i>' + (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
+          '<i class="planline">' + esc(stageLabel(l)) + '</i>' +
         '</div>' +
-        '<div class="qage' + (late ? ' over' : '') + '">' + age + '</div>' +
+        (age ? '<div class="qage' + (late ? ' over' : '') + '">' + age + '</div>' : '') +
       '</div>' +
       (l.desc ? '<div class="qdesc">' + esc(l.desc) + '</div>' : '') +
       (l.image ? '<img class="qthumb" src="' + l.image + '" alt="">' : '') +
@@ -4376,8 +4429,7 @@ function viewBoard() {
   var rows = boardRows();
   var cards = rows.map(function (r) {
     var late = r.hrs > stuckHours(r.stage);
-    var days = Math.floor(r.hrs / 24);
-    var age = days >= 1 ? days + ' يوم' : Math.round(r.hrs) + ' ساعة';
+    var age = ageText(r.hrs) || '—';
     return '<a class="orow" href="#/order/' + r.order.id + '">' +
       '<span class="orow-no">' + r.order.no + '</span>' +
       '<span class="orow-main"><b>' + esc(r.customer.name) + ' — ' + esc(r.line.itemName) + '</b>' +
@@ -4590,7 +4642,13 @@ function workshopQueue(key) {
 }
 function boxQueue(stage) {
   return orderLines().filter(function (x) {
-    return !x.line.done && !x.order.stopped && currentStage(x.line) === stage;
+    if (x.line.done || x.order.stopped) return false;
+    if (stage === 'receive') {
+      // الاستقبال مش إلزامي: بنعرض الشغل اللي جاي عليه، والتسجيل بيعديه
+      var i = x.line.stageIdx + 1;
+      return !SKIP_STAGES[currentStage(x.line)] && x.line.plan[i] === 'receive';
+    }
+    return currentStage(x.line) === stage;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -4606,18 +4664,17 @@ function viewBox(key) {
   var cards = q.map(function (x) {
     var l = x.line, o = x.order, c = cust(o.customerId);
     var hrs = hoursInStage(x);
-    var days = hrs / 24;
-    var age = days > 60 ? ('قديم' + (o.date ? ' · ' + o.date : '')) : (hrs >= 24 ? Math.floor(days) + ' يوم' : Math.round(hrs) + ' ساعة');
-    var nextIdx = l.stageIdx + 1;
-    var nextTxt = nextIdx < l.plan.length ? stageName(l.plan[nextIdx]) : 'إغلاق السطر';
+    var age = stageAge(x);
+    var nextTxt = nextStageOf(l) ? stageName(nextStageOf(l)) : 'إغلاق السطر';
     var head = '<div class="qhead">' +
         '<div class="qqty">' + money(l.qty) + '</div>' +
         '<div class="qmain"><b>' + esc(l.itemName) + '</b>' +
-          '<i>' + (o.customerId ? esc(c.name) : 'بدون عميل') + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i></div>' +
-        '<div class="qage' + (hrs > stuckHours(b.stage) ? ' over' : '') + '">' + age + '</div></div>';
+          '<i>' + (o.customerId ? esc(c.name) : 'بدون عميل') + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
+          '<i class="planline">' + esc(stageLabel(l)) + '</i></div>' +
+        (age ? '<div class="qage' + (hrs > stuckHours(b.stage) ? ' over' : '') + '">' + age + '</div>' : '') + '</div>';
     var acts = '';
     if (key === 'receive') {
-      acts = '<button class="btn primary big" data-act="line-record" data-id="' + l.id + '">تم الاستقبال ← ' + esc(nextTxt) + '</button>' +
+      acts = '<button class="btn primary big" data-act="line-pass" data-id="' + l.id + '">تم الاستقبال ← ' + esc(nextTxt) + '</button>' +
              '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>';
     } else if (key === 'print') {
       acts = '<button class="btn primary big" data-act="line-record" data-id="' + l.id + '">خلصت ← ' + esc(nextTxt) + '</button>' +
@@ -4663,13 +4720,12 @@ function viewWorkshop() {
   var cards = q.map(function (x) {
     var l = x.line, o = x.order, c = cust(o.customerId);
     var hrs = hoursInStage(x);
-    var nextIdx = l.stageIdx + 1;
-    var nextTxt = nextIdx < l.plan.length ? stageName(l.plan[nextIdx]) : 'إغلاق السطر';
+    var nextTxt = nextStageOf(l) ? stageName(nextStageOf(l)) : 'إغلاق السطر';
     return '<div class="qcard ws-card' + (o.rush ? ' rush' : '') + '">' +
       '<div class="qhead"><div class="qqty">' + money(l.qty) + '</div>' +
         '<div class="qmain"><b>' + esc(l.itemName) + '</b>' +
         '<i>' + esc(c.name) + ' · طلبية ' + o.no + (o.rush ? ' · مستعجل' : '') + '</i></div>' +
-        '<div class="qage' + (hrs > stuckHours(wsStage) ? ' over' : '') + '">' + (hrs >= 24 ? Math.floor(hrs / 24) + ' يوم' : Math.round(hrs) + ' ساعة') + '</div></div>' +
+        (ageText(hrs) ? '<div class="qage' + (hrs > stuckHours(wsStage) ? ' over' : '') + '">' + ageText(hrs) + '</div>' : '') + '</div>' +
       (l.desc ? '<div class="qdesc">' + esc(l.desc) + '</div>' : '') +
       (l.image ? '<img class="qthumb" src="' + l.image + '" alt="">' : '') +
       '<div class="qacts"><button class="btn primary big" data-act="line-record" data-id="' + l.id + '">خلصت ← ' + esc(nextTxt) + '</button></div>' +
@@ -5054,8 +5110,7 @@ function recordModal(lineId) {
   var l = hit.line, o = hit.order;
   if (l.done) { toast('السطر ده خلص خلاص'); return; }
   var st = currentStage(l);
-  var nextIdx = l.stageIdx + 1;
-  var nextTxt = nextIdx < l.plan.length ? stageName(l.plan[nextIdx]) : 'إغلاق السطر';
+  var nextTxt = nextStageOf(l) ? stageName(nextStageOf(l)) : 'إغلاق السطر';
   var owner = db.settings.stageOwner[st] || (viewAs() !== 'all' ? viewAs() : userName());
   var body = '' +
     '<div class="hint" style="margin-bottom:10px">' + esc(cust(o.customerId).name) + ' · طلبية ' + o.no + ' · ' + esc(l.itemName) + '</div>' +
@@ -5414,6 +5469,23 @@ function handleAct(act, el, ev) {
     case 'open-items': openItemSheet(); break;
     case 'pick-item': pickItem(id); break;
     case 'line-record': recordModal(id); break;
+    case 'line-pass': {
+      var hp = findLine(id); if (!hp) return;
+      var lp = hp.line;
+      if (lp.done) return;
+      var ri = lp.plan.indexOf('receive');
+      if (ri < 0) { toast('السطر ده ملوش مرحلة استقبال'); return; }
+      lp.history.push({ stage: 'receive', qty: num(lp.qty), note: '', by: userName(), at: Date.now() });
+      var nIdx2 = nextStageIdx(lp, ri);
+      var movedTxt;
+      if (nIdx2 >= lp.plan.length) { lp.stageIdx = lp.plan.length - 1; lp.done = true; lp.doneAt = Date.now(); movedTxt = 'خلص السطر بالكامل'; }
+      else { lp.stageIdx = nIdx2; movedTxt = 'راح على: ' + stageName(lp.plan[lp.stageIdx]); }
+      audit(hp.order, 'استقبال — ' + lp.itemName);
+      var ownerNext = stageOwnerName(lp.plan[lp.stageIdx]);
+      if (!lp.done && ownerNext) notify(ownerNext, 'وصل شغل جديد على ' + stageName(lp.plan[lp.stageIdx]) + ': ' + lp.itemName + ' — طلبية ' + hp.order.no, '#/order/' + hp.order.id);
+      save(); render(); toast(movedTxt);
+      break;
+    }
     case 'plan-edit': planModal(id); break;
 
     case 'plan-up': case 'plan-down': case 'plan-rm': case 'plan-add': {
@@ -5446,8 +5518,9 @@ function handleAct(act, el, ev) {
         at: Date.now(), place: document.getElementById('m-place') ? val('m-place') : ''
       });
       var moved;
-      if (l.stageIdx >= l.plan.length - 1) { l.done = true; l.doneAt = Date.now(); moved = 'خلص السطر بالكامل'; }
-      else { l.stageIdx++; moved = 'راح على: ' + stageName(l.plan[l.stageIdx]); }
+      var nIdx = nextStageIdx(l, l.stageIdx);
+      if (nIdx >= l.plan.length) { l.stageIdx = l.plan.length - 1; l.done = true; l.doneAt = Date.now(); moved = 'خلص السطر بالكامل'; }
+      else { l.stageIdx = nIdx; moved = 'راح على: ' + stageName(l.plan[l.stageIdx]); }
       audit(hit.order, stageName(stage) + ' خلصت — ' + l.itemName);
       var allDone = hit.order.lines.length && hit.order.lines.every(function (x) { return x.done; });
       if (allDone) audit(hit.order, 'الطلبية خلصت');
@@ -5456,11 +5529,7 @@ function handleAct(act, el, ev) {
       }
       if (!l.done) {
         var arrived = l.plan[l.stageIdx];
-        var ownerOfStage = db.settings.stageOwner[arrived] || '';
-        if (!ownerOfStage) {
-          var byRole = db.team.filter(function (u) { return rolesOf(u).indexOf('print') >= 0; })[0];
-          ownerOfStage = byRole ? byRole.name : '';
-        }
+        var ownerOfStage = stageOwnerName(arrived);
         if (ownerOfStage) {
           notify(ownerOfStage, 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
           nextStageWa = { name: ownerOfStage, text: 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no };
@@ -5469,7 +5538,7 @@ function handleAct(act, el, ev) {
       var promptEntries = [];
       if (l.done || l.plan[l.stageIdx] === 'deliver') {
         var dlv = deliverOwner();
-        if (dlv) notify(dlv, 'جاهز للتسليم يا ' + dlv + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
+        if (!l.done && dlv) notify(dlv, 'جاهز للتسليم يا ' + dlv + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
         var cc = cust(hit.order.customerId);
         promptEntries.push({ name: (cc.name || 'العميل') + ' — العميل', phone: cc.phone || '', text: readyMsg(hit.order, l) });
       }
@@ -5743,7 +5812,7 @@ function handleAct(act, el, ev) {
         } else if (r.user.roles && r.user.roles.length && !(tEnt.roles && tEnt.roles.length)) {
           tEnt.roles = r.user.roles.slice();
         }
-        if (r.db && r.db.orders) { db = migrate(r.db); saveLocal(); }
+        if (r.db && r.db.orders) { db = migrate(r.db); saveLocal(); snapSet(); }
         else { pushNow(); }
         go('#/home'); render(); toast('أهلاً ' + r.user.name);
       }).catch(function (e) { authBusy = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
@@ -6223,6 +6292,7 @@ function boot() {
     return;
   }
   db = load();
+  snapSet();
   render();
   pullSession(1);
 }
@@ -6231,7 +6301,7 @@ function pullSession(tries) {
     if (res && res.ok) {
       auth.user = res.user;
       userSet(res.user);
-      if (res.db && res.db.orders) { db = migrate(res.db); saveLocal(); }
+      if (res.db && res.db.orders) { db = migrate(res.db); saveLocal(); snapSet(); }
       else { pushNow(); }
       render();
       return;
