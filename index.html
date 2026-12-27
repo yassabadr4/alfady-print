@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f5b52">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="description" content="الفادى برنت — نظام إدارة المطبعة: طلبيات، مراحل، تسليمات.">
 <title>الفادى برنت — إدارة المطبعة</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -646,6 +649,11 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .movetbl .tk.empty{background:#fff;border:1px solid var(--line)}
 .pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px}
 .orow.done-row{opacity:.62}
+
+/* ---------------- شريط النسخة الأحدث ---------------- */
+.updatebar{position:fixed;left:0;right:0;bottom:0;z-index:80;display:flex;align-items:center;justify-content:space-between;
+ gap:12px;padding:12px 16px;background:#0f5b52;color:#fff;font-size:14px;box-shadow:0 -6px 20px rgba(0,0,0,.18)}
+.updatebar .btn.primary{background:#fff;color:#0f5b52;border-color:#fff}
 
 </style>
 </head>
@@ -3522,7 +3530,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2450';
+var BUILD_STAMP = 'v2026-12-27-2460';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -5248,6 +5256,8 @@ function viewSettings() {
       '<div class="hint" style="margin-top:8px">' + esc(DATA_TRUTH) + '</div>' +
     '</div></div>' +
     '<div class="card"><div class="card-body">' +
+      '<div class="hint" style="margin-bottom:10px">نسخة النظام: <b>' + BUILD_STAMP + '</b> — لو مش لاقي حاجة جديدة اعمل تحديث.</div>' +
+      '<button class="btn" data-act="hard-reload">تحديث النظام</button>' +
       '<button class="btn danger" data-act="reset-all">إرجاع البيانات التجريبية</button>' +
     '</div></div>';
 }
@@ -5766,6 +5776,9 @@ function handleAct(act, el, ev) {
       exportCSV('حركة-الطلبيات', out); break;
     }
     case 'docs-print': window.print(); break;
+    case 'hard-reload':
+      location.replace(location.pathname + '?v=' + Date.now());
+      break;
     case 'line-pass': {
       var hp = findLine(id); if (!hp) return;
       var lp = hp.line;
@@ -6657,6 +6670,21 @@ document.addEventListener('keydown', function (ev) {
 window.addEventListener('hashchange', function () { render(); });
 
 /* ---------------------------------- بدء ---------------------------------- */
+function checkForUpdate() {
+  fetch(location.pathname + '?probe=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.text(); })
+    .then(function (txt) {
+      var m = txt.match(/BUILD_STAMP = '([^']+)'/);
+      if (m && m[1] && m[1] !== BUILD_STAMP) {
+        var bar = document.createElement('div');
+        bar.className = 'updatebar';
+        bar.innerHTML = '<span>فيه نسخة أحدث من النظام (' + m[1] + ')</span>' +
+          '<button class="btn sm primary" data-act="hard-reload">حدّث دلوقتي</button>';
+        document.body.appendChild(bar);
+      }
+    })
+    .catch(function () {});
+}
 function boot() {
   auth.token = tokenGet();
   if (auth.token) auth.user = userGet();
@@ -6703,7 +6731,7 @@ function pullSession(tries) {
     render();
   });
 }
-try { boot(); parseRoute(); }
+try { boot(); parseRoute(); setTimeout(checkForUpdate, 1500); }
 catch (e) {
   try {
     document.getElementById('app').innerHTML = '<div style="padding:16px;font:14px monospace;direction:ltr;color:#b3261e">boot error: ' + (e && e.message) + '</div>';
