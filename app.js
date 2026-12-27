@@ -350,6 +350,7 @@ function migrate(d) {
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
   if (!d.settings.sync) d.settings.sync = { url: '', key: '' };
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
+  (d.customers || []).forEach(function (c) { if (c.mobile === undefined) c.mobile = ''; });
   if (!d.documents) d.documents = [];
   if (!d.waiting) d.waiting = [];
   if (!d.settings.nextWait) d.settings.nextWait = 1;
@@ -567,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2540';
+var BUILD_STAMP = 'v2026-12-27-2550';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -645,13 +646,13 @@ function findCustomer(text) {
   if (!t) return null;
   for (var i = 0; i < db.customers.length; i++) {
     var c = db.customers[i];
-    if (c.name === t || c.code === t || (c.code + ' — ' + c.name) === t) return c;
+    if (c.name === t || c.code === t || (c.code + ' — ' + c.name) === t || (c.mobile && c.mobile === t)) return c;
   }
   var low = t.toLowerCase();
   for (var j = 0; j < db.customers.length; j++) {
     var c2 = db.customers[j];
-    if (c2.name.toLowerCase().indexOf(low) >= 0 || c2.code.toLowerCase().indexOf(low) >= 0 ||
-        String(c2.phone || '').indexOf(t) >= 0) return c2;
+    if (c2.name.toLowerCase().indexOf(low) >= 0 || String(c2.code || '').toLowerCase().indexOf(low) >= 0 ||
+        String(c2.phone || '').indexOf(t) >= 0 || String(c2.mobile || '').indexOf(t) >= 0) return c2;
   }
   return null;
 }
@@ -1474,7 +1475,7 @@ function viewOrder(id) {
 
   return '' +
     '<div class="page-head"><div><h1>طلبية ' + o.no + '</h1>' +
-      '<div class="sub">' + (o.date ? dmy(o.date) + ' · ' : '') + (o.customerId ? esc(c.name) + (c.phone ? ' · ' + esc(c.phone) : '') : '<span class="badge gold">مستورد — بدون عميل</span>') + '</div></div>' +
+      '<div class="sub">' + (o.date ? dmy(o.date) + ' · ' : '') + (o.customerId ? esc(c.name) + (c.code ? ' · كود ' + esc(c.code) : '') + (c.phone ? ' · ' + esc(c.phone) : '') + (c.mobile ? ' · موبيل ' + esc(c.mobile) : '') : '<span class="badge gold">مستورد — بدون عميل</span>') + '</div></div>' +
       '<div class="grow"></div>' + orderState(o) + '</div>' +
     '<div class="actionbar">' +
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
@@ -2138,7 +2139,8 @@ function viewCustomers() {
     var c = r.c;
     return '<a class="orow" href="#" data-act="cust-edit" data-id="' + c.id + '">' +
       '<span class="orow-no">' + esc(String(c.code || '').replace('C-', '')) + '</span>' +
-      '<span class="orow-main"><b>' + esc(c.name) + '</b><i>' + esc(c.phone || 'بدون رقم') + (c.note ? ' · ' + esc(c.note) : '') + '</i></span>' +
+      '<span class="orow-main"><b>' + esc(c.name) + '</b><i>كود ' + esc(String(c.code || '').replace('C-', '')) + ' · ' + esc(c.phone || 'بدون رقم') +
+        (c.mobile ? ' · موبيل ' + esc(c.mobile) : '') + (c.note ? ' · ' + esc(c.note) : '') + '</i></span>' +
       '<span class="orow-side"><span class="badge gray">' + r.n + ' طلبية</span>' +
         (r.open ? '<i class="rem">' + r.open + ' سطر شغّال</i>' : '') + '</span></a>';
   }).join('');
@@ -2152,7 +2154,9 @@ function viewCustomers() {
     '<div class="card"><div class="card-body">' +
       '<div class="entry-grid">' +
         '<label class="fld wide"><span>الاسم</span><input id="nc-name" placeholder="اسم العميل أو المصنع"></label>' +
-        '<label class="fld"><span>الموبايل</span><input id="nc-phone" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+        '<label class="fld"><span>كود العميل</span><input id="nc-code" dir="ltr" inputmode="numeric" placeholder="لو ليه كود قديم — أو سيبها فاضية"></label>' +
+        '<label class="fld"><span>تليفون</span><input id="nc-phone" dir="ltr" inputmode="tel" placeholder="تليفون الأرضي أو الأساسي"></label>' +
+        '<label class="fld"><span>موبيل</span><input id="nc-mobile" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
         '<label class="fld"><span>ملاحظات</span><input id="nc-note" placeholder="آجل / نقدي"></label>' +
       '</div><div class="entry-foot"><button class="btn primary" data-act="cust-new">إضافة</button>' +
       '<span class="err" id="nc-err"></span></div>' +
@@ -2529,8 +2533,10 @@ function editCustomerModal(id) {
     '<button class="btn sm" data-act="cust-price-add" data-id="' + c.id + '">زوّد</button></div>';
   openModal('عميل: ' + c.name,
     '<div class="entry-grid"><label class="fld wide"><span>الاسم</span><input id="ec-name" value="' + esc(c.name) + '"></label>' +
-    '<label class="fld"><span>الموبايل</span><input id="ec-phone" value="' + esc(c.phone || '') + '" inputmode="tel"></label>' +
-    '<label class="fld"><span>ملاحظات</span><input id="ec-note" value="' + esc(c.note || '') + '"></label></div>' +
+    '<label class="fld"><span>كود العميل</span><input id="ec-code" dir="ltr" inputmode="numeric" value="' + esc(c.code || '') + '"></label>' +
+    '<label class="fld"><span>تليفون</span><input id="ec-phone" dir="ltr" value="' + esc(c.phone || '') + '" inputmode="tel"></label>' +
+    '<label class="fld"><span>موبيل</span><input id="ec-mobile" dir="ltr" value="' + esc(c.mobile || '') + '" inputmode="tel"></label>' +
+    '<label class="fld wide"><span>ملاحظات</span><input id="ec-note" value="' + esc(c.note || '') + '"></label></div>' +
     '<div class="sec" style="margin:18px 0 8px"><h2>قائمة أسعاره</h2></div>' +
     '<div class="hint" style="margin-bottom:8px">السعر بيتحدد للعميل ده على الصنف، ويقدر يبقى بمراحل حسب الكمية.</div>' +
     '<div class="stage-settings">' + (rows || '<div class="empty">مفيش أسعار مسجلة</div>') + '</div>' + addRow,
@@ -3225,7 +3231,9 @@ function handleAct(act, el, ev) {
     case 'cust-new': {
       var cn = val('nc-name').trim();
       if (!cn) { var ec = document.getElementById('nc-err'); if (ec) ec.textContent = 'اكتب الاسم'; return; }
-      db.customers.push({ id: uid('c-'), code: nextCustomerCode(), name: cn, phone: val('nc-phone'), note: val('nc-note') });
+      var ncode = val('nc-code').trim();
+      db.customers.push({ id: uid('c-'), code: ncode || nextCustomerCode(), name: cn,
+        phone: val('nc-phone').trim(), mobile: val('nc-mobile').trim(), note: val('nc-note') });
       save(); render(); toast('اتضاف العميل'); break;
     }
     case 'cust-edit': editCustomerModal(id); break;
@@ -3257,6 +3265,8 @@ function handleAct(act, el, ev) {
     case 'cust-save': {
       var cc = byId(db.customers, id); if (!cc) return;
       cc.name = val('ec-name'); cc.phone = val('ec-phone'); cc.note = val('ec-note');
+      if (document.getElementById('ec-code')) cc.code = val('ec-code').trim() || cc.code;
+      if (document.getElementById('ec-mobile')) cc.mobile = val('ec-mobile').trim();
       save(); closeModal(); render(); toast('اتحفظ'); break;
     }
 
