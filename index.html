@@ -3263,7 +3263,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1805';
+var BUILD_STAMP = 'v2026-12-27-1810';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4114,6 +4114,9 @@ function viewReports() {
       '<div><b>' + todayOrders.length + '</b><span>عدد الطلبيات</span></div>' +
       '<div><b>' + stuck.length + '</b><span>سطر متأخر</span></div>' +
     '</div>' +
+    ((!db.settings.lastBackup || (Date.now() - db.settings.lastBackup) > 7 * 864e5)
+      ? '<div class="note">عدّى أسبوع من غير نسخة احتياطية. <a href="#/settings">خد نسخة من الإعدادات</a></div>'
+      : '') +
     '<div class="sec"><h2>مين ماسك الشغل</h2><span class="sec-sub">السطور المفتوحة لكل واحد وأقدم شغل عنده</span></div>' +
     '<div class="olist">' + (holderRows || '<div class="empty">مفيش شغل مفتوح</div>') + '</div>' +
 
@@ -4357,9 +4360,13 @@ function viewSettings() {
         '<span class="hint" id="sync-status">' + (auth.token ? 'متصل' : 'مش متصل') + '</span></div>' +
     '</div></div>' +
     '<div class="card"><div class="card-head"><h3>نسخة احتياطية</h3></div><div class="card-body">' +
-      '<div class="flex"><button class="btn" data-act="backup-export">تنزيل نسخة</button>' +
+      '<div class="flex"><button class="btn primary" data-act="export-all-csv">تصدير كل حاجة Excel</button>' +
+      '<button class="btn" data-act="backup-export">تنزيل نسخة كاملة (JSON)</button>' +
       '<button class="btn" data-act="backup-import">استرجاع من ملف</button>' +
       '<input type="file" id="backup-file" accept="application/json" style="display:none"></div>' +
+      '<div class="hint" style="margin-top:8px">' + (db.settings.lastBackup
+        ? 'آخر نسخة: ' + dmyhm(db.settings.lastBackup)
+        : 'لسه مأخدتش نسخة — خد واحدة النهاردة') + ' · خد نسخة كل أسبوع، البيانات محفوظة في حساب جوجل بس.' + '</div>' +
       '<div class="hint" style="margin-top:8px">البيانات محفوظة على الجهاز ده بس. النسخة دي بتنقلها لجهاز تاني.</div>' +
     '</div></div>' +
     '<div class="card"><div class="card-body">' +
@@ -5176,9 +5183,38 @@ function handleAct(act, el, ev) {
       db.notifications.forEach(function (n) { if (n.to === userName()) n.read = true; });
       save(); render(); break;
 
-    case 'backup-export':
+    case 'backup-export': {
       download('alfady-backup-' + todayISO() + '.json', JSON.stringify(db, null, 2), 'application/json');
+      db.settings.lastBackup = Date.now(); save();
       toast('تم تنزيل النسخة'); break;
+    }
+    case 'export-all-csv': {
+      var rows = [];
+      rows.push(['الطلبيات']);
+      rows.push(['رقم الطلبية', 'التاريخ', 'العميل', 'الموبايل', 'الإجمالي', 'العربون', 'الباقي', 'الحالة', 'عدد السطور']);
+      db.orders.forEach(function (o) {
+        var c = cust(o.customerId), t = orderTotal(o), d = num(o.deposit);
+        rows.push([o.no, o.date, c.name, c.phone || '', t, d, Math.max(0, t - d), o.stopped ? 'موقوفة' : (o.lines.every(function (l) { return l.done; }) ? 'خلصت' : 'شغالة'), o.lines.length]);
+      });
+      rows.push([]); rows.push(['السطور']);
+      rows.push(['رقم الطلبية', 'الصنف', 'الرمز', 'رقم الصنف', 'الكمية', 'السعر', 'الإجمالي', 'المصمم', 'المرحلة الحالية', 'خلص']);
+      orderLines().forEach(function (x) {
+        var l = x.line;
+        rows.push([x.order.no, l.itemName, l.sym || '', l.serial || '', l.qty, l.price, num(l.qty) * num(l.price), l.designer || '', l.done ? 'خلص' : stageName(currentStage(l)), l.done ? 'نعم' : 'لأ']);
+      });
+      rows.push([]); rows.push(['العملاء']);
+      rows.push(['الكود', 'الاسم', 'الموبايل', 'ملاحظات']);
+      db.customers.forEach(function (c) { rows.push([c.code, c.name, c.phone || '', c.note || '']); });
+      rows.push([]); rows.push(['الأصناف']);
+      rows.push(['الكود', 'الاسم', 'الرمز', 'السعر', 'المراحل']);
+      db.items.forEach(function (it) { rows.push([it.code, it.name, it.sym || '', it.price == null ? '' : it.price, (it.plan || []).map(stageName).join(' ‹ ')]); });
+      rows.push([]); rows.push(['الفريق']);
+      rows.push(['الاسم', 'الدور', 'الموبايل']);
+      db.team.forEach(function (u) { rows.push([u.name, roleLabel(u.role), u.phone || '']); });
+      exportCSV('alfady-all', rows);
+      db.settings.lastBackup = Date.now(); save();
+      break;
+    }
     case 'backup-import': { var f = document.getElementById('backup-file'); if (f) f.click(); break; }
     case 'reset-all':
       if (!confirm('هترجع البيانات التجريبية وتمسح كل حاجة؟')) return;
