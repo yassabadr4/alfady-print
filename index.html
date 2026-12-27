@@ -3329,7 +3329,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2130';
+var BUILD_STAMP = 'v2026-12-27-2140';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3831,20 +3831,29 @@ function viewOrders() {
   var realN = 0, impN = 0;
   all.forEach(function (o) { if (isImported(o)) impN++; else realN++; });
   var list = all.sort(function (a, b) { return b.no - a.no; });
-  var rows = list.map(function (o) {
+  var qq = String(ordersFilter.q || '').toLowerCase();
+  var visible = list.filter(function (o) {
     var c = cust(o.customerId);
-    var total = orderTotal(o);
-    var rem = Math.max(0, total - num(o.deposit));
     var openN = o.lines.filter(function (l) { return !l.done; }).length;
-    var hay = (o.no + ' ' + o.date + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (o.note || '')).toLowerCase();
-    var show = ordersFilter.state === 'all' ||
+    var ok = ordersFilter.state === 'all' ||
       (ordersFilter.state === 'open' && openN > 0 && !o.stopped) ||
       (ordersFilter.state === 'done' && openN === 0) ||
       (ordersFilter.state === 'stopped' && o.stopped);
-    if (ordersFilter.q && hay.indexOf(ordersFilter.q.toLowerCase()) < 0) show = false;
-    if (ordersFilter.imp === 'real' && isImported(o)) show = false;
-    if (ordersFilter.imp === 'imp' && !isImported(o)) show = false;
-    return '<a class="orow' + (o.rush ? ' rush' : '') + '" data-row="' + esc(hay) + '" href="#/order/' + o.id + '" style="' + (show ? '' : 'display:none') + '">' +
+    if (!ok) return false;
+    if (ordersFilter.imp === 'real' && isImported(o)) return false;
+    if (ordersFilter.imp === 'imp' && !isImported(o)) return false;
+    if (qq) {
+      var hay = (o.no + ' ' + o.date + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (o.note || '')).toLowerCase();
+      if (hay.indexOf(qq) < 0) return false;
+    }
+    return true;
+  });
+  var shown = visible.slice(0, 200);
+  var rows = shown.map(function (o) {
+    var c = cust(o.customerId);
+    var total = orderTotal(o);
+    var rem = Math.max(0, total - num(o.deposit));
+    return '<a class="orow' + (o.rush ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
       '<span class="orow-no">' + o.no + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
         '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) + '</i></span>' +
@@ -3867,6 +3876,7 @@ function viewOrders() {
       }).join('') +
     '</div>' +
     '<div class="searchbox"><input id="orders-q" placeholder="رقم الطلبية أو اسم العميل أو الموبايل" value="' + esc(ordersFilter.q) + '" data-act="orders-search"></div>' +
+    (visible.length > shown.length ? '<div class="hint" style="margin:-4px 0 8px">بيتعرض ' + shown.length + ' من ' + visible.length + ' — اكتب في البحث يوصلك للباقي.</div>' : '') +
     '<div class="olist" id="orders-body">' + (rows || '<div class="empty">مفيش طلبيات</div>') + '</div>';
 }
 
@@ -5837,7 +5847,15 @@ document.addEventListener('input', function (ev) {
       row.style.display = (row.getAttribute('data-row') || '').indexOf(q) >= 0 ? '' : 'none';
     });
   }
-  if (act === 'orders-search') { ordersFilter.q = el.value; hide('#orders-body'); }
+  if (act === 'orders-search') {
+    ordersFilter.q = el.value;
+    clearTimeout(el._t);
+    el._t = setTimeout(function () {
+      render();
+      var b = document.getElementById('orders-q');
+      if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
+    }, 350);
+  }
   else if (act === 'cust-search') {
     custFilter.q = el.value;
     clearTimeout(el._t);
