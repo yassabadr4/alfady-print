@@ -645,6 +645,7 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .movetbl .tk{display:inline-block;width:16px;height:16px;line-height:16px;border-radius:4px;background:var(--brand);color:#fff;font-size:11px;text-align:center}
 .movetbl .tk.empty{background:#fff;border:1px solid var(--line)}
 .pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px}
+.orow.done-row{opacity:.62}
 
 </style>
 </head>
@@ -3305,6 +3306,8 @@ function migrate(d) {
   if (!d.settings.sync) d.settings.sync = { url: '', key: '' };
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
   if (!d.documents) d.documents = [];
+  if (!d.waiting) d.waiting = [];
+  if (!d.settings.nextWait) d.settings.nextWait = 1;
   if (!d.settings.nextDoc) d.settings.nextDoc = 4001;
   (function () {
     var so = d.settings.stageOwner, vals = Object.keys(so).map(function (k) { return so[k]; });
@@ -3519,7 +3522,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2440';
+var BUILD_STAMP = 'v2026-12-27-2450';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3834,6 +3837,7 @@ var NAV = [
   ['#/board', 'متابعة الشغل', 'board'],
   ['#/reports', 'التقارير', 'reports'],
   ['#/movement', 'حركة الطلبيات', 'movement'],
+  ['#/waiting', 'انتظار عميل', 'waiting'],
   ['#/docs', 'المستندات', 'docs'],
   ['#/close', 'تقفيل اليوم', 'close'],
   ['#/workshop', 'شاشة الورشة', 'workshop'],
@@ -3967,6 +3971,7 @@ function render() {
     case 'box': body = viewBox(route.id); break;
     case 'docs': body = viewDocs(); break;
     case 'movement': body = viewMovement(); break;
+    case 'waiting': body = viewWaiting(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
   }
@@ -4763,6 +4768,34 @@ function boxQueue(stage) {
     if (ra !== rb) return rb - ra;
     return hoursInStage(b) - hoursInStage(a);
   });
+}
+function waitOpen() { return (db.waiting || []).filter(function (w) { return !w.done; }); }
+function viewWaiting() {
+  var list = (db.waiting || []).slice().sort(function (a, b) { return b.no - a.no; });
+  var openN = waitOpen().length;
+  var rows = list.slice(0, 200).map(function (w) {
+    return '<div class="orow' + (w.done ? ' done-row' : '') + '">' +
+      '<span class="orow-no mono">' + w.no + '</span>' +
+      '<span class="orow-main"><b>' + esc(w.name || 'بدون اسم') + '</b>' +
+        '<i>' + dmy(w.date) + (w.phone ? ' · ' + esc(w.phone) : ' · مفيش موبايل') + (w.note ? ' · ' + esc(w.note) : '') + '</i>' +
+        '<i>' + (w.done ? '<span class="badge teal">تم التنفيذ</span>' : '<span class="badge gold">مستني</span>') +
+          (w.sales ? ' <span class="badge">مبيعات: ' + esc(w.sales) + '</span>' : '') +
+          (w.orderNo ? ' <span class="badge">طلبية ' + w.orderNo + '</span>' : '') + '</i></span>' +
+      '<span class="orow-side">' +
+        (!w.done ? '<button class="btn sm primary" data-act="wait-convert" data-id="' + w.id + '">حوّلها لطلبية</button>' : '') +
+        '<button class="btn sm" data-act="wait-sales" data-id="' + w.id + '">' + (w.sales ? 'شيل المبيعات' : 'مبيعات') + '</button>' +
+        '<button class="btn sm' + (w.done ? '' : ' gold') + '" data-act="wait-done" data-id="' + w.id + '">' + (w.done ? 'رجّعها' : 'تم التنفيذ') + '</button>' +
+        (isManager() ? '<button class="btn sm danger" data-act="wait-del" data-id="' + w.id + '">حذف</button>' : '') +
+      '</span></div>';
+  }).join('');
+  return '<div class="page-head"><div><h1>انتظار عميل</h1><div class="sub">' + openN + ' مستني · ' + list.length + ' إجمالي</div></div></div>' +
+    '<div class="card"><div class="card-body"><div class="entry-grid">' +
+      '<label class="fld"><span>اسم العميل</span><input id="w-name" placeholder="اسم اللي جه يسأل"></label>' +
+      '<label class="fld"><span>الموبايل</span><input id="w-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+      '<label class="fld wide"><span>ملاحظات</span><input id="w-note" placeholder="عايز إيه / ساب تصميم / رجع امتى"></label>' +
+    '</div><div class="entry-foot"><button class="btn primary" data-act="wait-add">سجّل انتظار</button>' +
+      '<span class="err" id="w-err"></span></div></div></div>' +
+    '<div class="olist">' + (rows || '<div class="empty">مفيش حد مستني</div>') + '</div>';
 }
 var moveFilter = { from: '', to: '', dept: 'all', item: 'all', page: 0 };
 var MOVE_PAGE = 13;
@@ -5676,6 +5709,50 @@ function handleAct(act, el, ev) {
     case 'line-record': recordModal(id); break;
     case 'docs-clear': docsFilter = { from: '', to: '' }; render(); break;
     case 'move-page': moveFilter.page = Math.max(0, num(id)); render(); break;
+    case 'wait-add': {
+      var wn = val('w-name').trim();
+      if (!wn) { var we = document.getElementById('w-err'); if (we) we.textContent = 'اكتب اسم العميل'; return; }
+      var wno = num(db.settings.nextWait) || 1;
+      db.settings.nextWait = wno + 1;
+      db.waiting.push({ id: uid('w-'), no: wno, date: todayISO(), name: wn, phone: val('w-phone').trim(), note: val('w-note').trim(), sales: '', done: false, at: Date.now() });
+      save(); render(); toast('اتسجل انتظار رقم ' + wno);
+      break;
+    }
+    case 'wait-done': {
+      var w1 = (db.waiting || []).filter(function (x) { return x.id === id; })[0]; if (!w1) return;
+      w1.done = !w1.done;
+      save(); render(); toast(w1.done ? 'تم التنفيذ' : 'رجعت مستني');
+      break;
+    }
+    case 'wait-sales': {
+      var w2 = (db.waiting || []).filter(function (x) { return x.id === id; })[0]; if (!w2) return;
+      w2.sales = w2.sales ? '' : userName();
+      save(); render(); toast(w2.sales ? 'مبيعات: ' + w2.sales : 'اتشالت');
+      break;
+    }
+    case 'wait-del': {
+      if (!isManager()) { toast('الحذف للمدير بس'); return; }
+      db.waiting = (db.waiting || []).filter(function (x) { return x.id !== id; });
+      save(); render(); toast('اتحذف');
+      break;
+    }
+    case 'wait-convert': {
+      var w3 = (db.waiting || []).filter(function (x) { return x.id === id; })[0]; if (!w3) return;
+      var found = db.customers.filter(function (c) { return (w3.phone && c.phone === w3.phone) || c.name === w3.name; })[0];
+      if (!found) {
+        found = { id: uid('c-'), code: nextCustomerCode(), name: w3.name, phone: w3.phone || '', note: 'من انتظار ' + w3.no };
+        db.customers.push(found);
+      }
+      draft = newDraft();
+      draft.customerText = (found.code ? found.code + ' — ' : '') + found.name;
+      draft.note = w3.note || '';
+      saveDraft();
+      w3.orderId = ''; w3.done = true; w3.convertedAt = Date.now();
+      save();
+      go('#/new');
+      toast('اتفتحت طلبية للعميل ' + found.name);
+      break;
+    }
     case 'move-clear': moveFilter = { from: '', to: '', dept: 'all', item: 'all', page: 0 }; render(); break;
     case 'move-print': window.print(); break;
     case 'move-export': {
