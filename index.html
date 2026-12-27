@@ -110,7 +110,7 @@ button{font-family:inherit}
 @media (max-width:860px){
   .nav{display:none}
   .top-search{display:none}
-  .user-pick select{max-width:104px;font-size:12.5px}
+  .user-pick select{max-width:132px;font-size:12.5px}
   .tabbar{
     display:grid;grid-template-columns:repeat(5,1fr);position:fixed;bottom:0;right:0;left:0;z-index:40;
     background:rgba(255,255,255,.98);border-top:1px solid var(--line);
@@ -422,6 +422,18 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   border:1px solid var(--line);background:var(--surface);white-space:nowrap;
 }
 .subtabs a.on{background:var(--brand);color:#fff;border-color:var(--brand);font-weight:600}
+
+/* ---------------- line image ---------------- */
+.imgrow{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+.imgpick{
+  display:inline-flex;align-items:center;gap:8px;border:1px dashed var(--line);
+  border-radius:12px;padding:10px 14px;font-size:13.5px;color:var(--ink-2);cursor:pointer;background:#fbfaf7;
+}
+.imgpick input{display:none}
+.imgpick:hover{border-color:var(--brand);color:var(--brand)}
+.imgprev img{height:56px;border-radius:10px;border:1px solid var(--line);display:block}
+.lthumb{width:40px;height:40px;border-radius:9px;object-fit:cover;flex:0 0 auto;border:1px solid var(--line)}
+.qthumb{width:100%;max-width:220px;border-radius:12px;border:1px solid var(--line);margin-top:10px;display:block}
 
 </style>
 </head>
@@ -3054,6 +3066,7 @@ function stageCounts() {
   return c;
 }
 function nextOrderNo() { var n = num(db.settings.nextOrder) || 1001; db.settings.nextOrder = n + 1; return n; }
+function peekSerial() { return num(db.settings.nextItemSerial) || 25420; }
 function nextSerial() {
   var n = num(db.settings.nextItemSerial) || 25420;
   db.settings.nextItemSerial = n + 1;
@@ -3463,17 +3476,23 @@ function lineFormHTML() {
     '<div class="entry">' +
       '<div class="entry-grid">' +
         '<label class="fld wide"><span>الصنف</span>' +
-          '<input id="q-item" list="dl-items" placeholder="اكتب كود أو اسم الصنف" autocomplete="off"></label>' +
+          '<input id="q-item" list="dl-items" placeholder="اكتب كود أو اسم الصنف" autocomplete="off" data-act="q-item"></label>' +
         '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
         '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
         '<label class="fld"><span>نوع الشغل</span><select id="q-type">' + typeOptions(null) + '</select></label>' +
         '<label class="fld"><span>القسم</span><select id="q-dept">' + deptOptions('') + '</select></label>' +
-        '<label class="fld"><span>الرمز</span><select id="q-sym"><option value="T">T</option><option value="S">S</option><option value="A">A</option></select></label>' +
-        '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(userName()) + '</select></label>' +
+        '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="' + peekSerial() + '" readonly style="background:#f2efe9;color:#6b6560"></label>' +
+        '<label class="fld"><span>الرمز</span><input id="q-sym" readonly style="background:#f2efe9;color:#6b6560" placeholder="من الصنف"></label>' +
+        '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
         '<label class="fld wide"><span>الوصف</span><input id="q-desc" placeholder="وصف الشغل"></label>' +
         '<label class="fld"><span>الخامة</span><input id="q-material" placeholder="DTF / سبلميشن / فينيل"></label>' +
         '<label class="fld"><span>كمية الخام</span><input id="q-raw" placeholder="مثال: 4 رول"></label>' +
         '<label class="fld wide"><span>ملاحظات</span><input id="q-note" placeholder="ملاحظة تروح للورشة"></label>' +
+      '</div>' +
+      '<div class="imgrow">' +
+        '<label class="imgpick"><input id="q-image" type="file" accept="image/*" data-act="q-image">' +
+          '<span>صورة التصميم</span></label>' +
+        '<div class="imgprev" id="q-imgprev"></div>' +
       '</div>' +
       '<div class="entry-foot">' +
         '<button class="btn primary" data-act="draft-add-line">إضافة السطر</button>' +
@@ -3498,7 +3517,7 @@ function linesListHTML(lines, opts) {
   return '<div class="llist">' + lines.map(function (l, idx) {
     return '<div class="lrow">' +
       '<div class="lrow-top">' +
-        '<span class="lrow-i">' + (idx + 1) + '</span>' +
+        (l.image ? '<img class="lthumb" src="' + l.image + '" alt="">' : '<span class="lrow-i">' + (idx + 1) + '</span>') +
         '<span class="lrow-name"><b>' + esc(l.itemName) + '</b>' +
           '<i>' + esc(l.symbol || '') + (l.desc ? ' · ' + esc(l.desc) : '') + '</i></span>' +
         '<span class="lrow-qty">' + money(l.qty) + '</span>' +
@@ -3643,6 +3662,7 @@ function viewStage(key) {
         '<div class="qage' + (late ? ' over' : '') + '">' + age + '</div>' +
       '</div>' +
       (l.desc ? '<div class="qdesc">' + esc(l.desc) + '</div>' : '') +
+      (l.image ? '<img class="qthumb" src="' + l.image + '" alt="">' : '') +
       '<div class="qmeta">' +
         '<span>المصمم: ' + esc(l.designer || '—') + '</span>' +
         (l.material ? '<span>الخامة: ' + esc(l.material) + '</span>' : '') +
@@ -4166,6 +4186,25 @@ function autoPrice(force) {
   }
 }
 
+var pendingImage = null;
+function readImageFile(file, cb) {
+  if (!file) return cb(null);
+  var fr = new FileReader();
+  fr.onload = function () {
+    var img = new Image();
+    img.onload = function () {
+      var max = 900, w = img.width, h = img.height;
+      if (w > max || h > max) { var k = Math.min(max / w, max / h); w = Math.round(w * k); h = Math.round(h * k); }
+      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      try { cb(cv.toDataURL('image/jpeg', 0.72)); } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = String(fr.result);
+  };
+  fr.readAsDataURL(file);
+}
+
 /* ------------------------------ قراءة الفورم ----------------------------- */
 function readLineForm() {
   var it = findItem(val('q-item'));
@@ -4173,7 +4212,7 @@ function readLineForm() {
   var qty = num(val('q-qty'));
   if (qty <= 0) return { error: 'الكمية لازم تكون أكبر من صفر' };
   var priceRaw = val('q-price');
-  var sym = val('q-sym') || it.sym || '';
+  var sym = it.sym || val('q-sym') || '';
   var plan;
   if (it.plan && it.plan.length) plan = it.plan.slice();
   else if (it.plan && !it.plan.length) plan = [];
@@ -4184,7 +4223,7 @@ function readLineForm() {
   var price = priceRaw === '' ? (it.price == null ? 0 : num(it.price)) : num(priceRaw);
   return {
     line: {
-      id: uid('l-'), serial: nextSerial(), sym: sym,
+      id: uid('l-'), serial: nextSerial(), sym: sym, image: pendingImage || '',
       itemId: it.id, itemCode: it.code, itemName: it.name,
       departmentCode: val('q-dept'),
       desc: val('q-desc'), material: val('q-material'), rawQty: val('q-raw'),
@@ -4196,6 +4235,10 @@ function readLineForm() {
 }
 
 function clearLineForm() {
+  pendingImage = null;
+  var prev = document.getElementById('q-imgprev'); if (prev) prev.innerHTML = '';
+  var ser = document.getElementById('q-serial'); if (ser) ser.value = peekSerial();
+  var sy = document.getElementById('q-sym'); if (sy) sy.value = '';
   ['q-item', 'q-qty', 'q-price', 'q-material', 'q-raw', 'q-desc', 'q-note'].forEach(function (id) {
     var el = document.getElementById(id); if (el) el.value = '';
   });
@@ -4224,7 +4267,7 @@ function handleAct(act, el, ev) {
       syncDraftHeader();
       var r = readLineForm();
       if (r.error) { var e = document.getElementById('q-err'); if (e) e.textContent = r.error; return; }
-      draft.lines.push(r.line); saveDraft(); render();
+      draft.lines.push(r.line); pendingImage = null; saveDraft(); render();
       toast('اتضاف: ' + r.line.itemName + ' — ' + money(num(r.line.qty) * num(r.line.price)));
       break;
     }
@@ -4256,7 +4299,7 @@ function handleAct(act, el, ev) {
       var ro = readLineForm();
       if (ro.error) { var eo = document.getElementById('q-err'); if (eo) eo.textContent = ro.error; return; }
       var ord = byId(db.orders, id); if (!ord) return;
-      ord.lines.push(ro.line);
+      ord.lines.push(ro.line); pendingImage = null;
       audit(ord, 'إضافة سطر: ' + ro.line.itemName);
       if (ro.line.designer) notify(ro.line.designer, 'شغلانة جديدة عندك: ' + ro.line.itemName + ' — طلبية ' + ord.no, '#/order/' + ord.id);
       save(); render(); toast('اتضاف سطر جديد');
@@ -4568,7 +4611,7 @@ document.addEventListener('click', function (ev) {
   if (!el) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
-       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner'].indexOf(act) >= 0) return;
+       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image'].indexOf(act) >= 0) return;
   if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href') !== '#') return;
   ev.preventDefault();
   handleAct(act, el, ev);
@@ -4586,6 +4629,14 @@ document.addEventListener('change', function (ev) {
   }
   else if (act === 'board-stage') { boardFilter.stage = el.value; render(); }
   else if (act === 'board-designer') { boardFilter.designer = el.value; render(); }
+  else if (act === 'q-image') {
+    var f = el.files && el.files[0];
+    readImageFile(f, function (data) {
+      pendingImage = data;
+      var prev = document.getElementById('q-imgprev');
+      if (prev) prev.innerHTML = data ? '<img src="' + data + '" alt="">' : '';
+    });
+  }
   else if (act === 'stuck-hours') { db.settings.stuckHours[el.getAttribute('data-id')] = num(el.value); save(); toast('اتحفظ'); }
   else if (act === 'stage-owner') { db.settings.stageOwner[el.getAttribute('data-id')] = el.value; save(); toast('اتحفظ'); }
   else if (act === 'backup-file') {
@@ -4625,6 +4676,8 @@ document.addEventListener('input', function (ev) {
     var ty = document.getElementById('q-type');
     if (it && ty && it.jobTypeId) ty.value = it.jobTypeId;
     autoPrice(true);
+    var sy = document.getElementById('q-sym'); if (sy) sy.value = it ? (it.sym || '') : '';
+    var se = document.getElementById('q-serial'); if (se) se.value = peekSerial();
   }
   else if (act === 'q-qty' || act === 'd-customer') { autoPrice(false); }
   else if (act === 'q-price') { el.dataset.auto = '0'; }
