@@ -3581,7 +3581,9 @@ function viewHome() {
         '<div class="hero-l">سطر شغّال دلوقتي</div></div>' +
       '<div class="hero-side">' +
         '<div><b>' + today.length + '</b><span>طلبية النهاردة</span></div>' +
-        '<div><b>' + money(due) + '</b><span>مستحق على العملاء</span></div>' +
+        (isManager()
+          ? '<div><b>' + money(due) + '</b><span>مستحق على العملاء</span></div>'
+          : '<div><b>' + open.filter(function (x) { return x.line.designer === userName(); }).length + '</b><span>شغل متسجل عليك</span></div>') +
       '</div>' +
     '</div>' +
     (stopped.length ? '<div class="note">فيه ' + stopped.length + ' طلبية موقوفة. <a href="#/orders">شوفها</a></div>' : '') +
