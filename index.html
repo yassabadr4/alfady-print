@@ -3579,8 +3579,13 @@ function orderState(o) {
 /* -------------------------------- الطلبيات ------------------------------- */
 var ordersFilter = { q: '', state: 'all' };
 
+function mineOnly(o) {
+  if (isManager()) return true;
+  if (myRole() === 'designer') return o.lines.some(function (l) { return (l.designer || '') === userName(); });
+  return true;
+}
 function viewOrders() {
-  var list = db.orders.slice().sort(function (a, b) { return b.no - a.no; });
+  var list = db.orders.filter(mineOnly).sort(function (a, b) { return b.no - a.no; });
   var rows = list.map(function (o) {
     var c = cust(o.customerId);
     var total = orderTotal(o);
