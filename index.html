@@ -454,6 +454,22 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .cr-sym{color:var(--muted);font-size:12px;min-width:26px;text-align:center}
 .cr-price{font-weight:700;font-variant-numeric:tabular-nums;color:var(--brand);min-width:52px;text-align:left}
 
+/* ---------------- item picker ---------------- */
+.item-pick{
+  display:flex;align-items:center;gap:10px;width:100%;height:var(--tap);
+  border:1px solid var(--line);border-radius:var(--r-sm);background:#fbfaf7;
+  padding:0 13px;font-family:inherit;font-size:15px;color:var(--ink);cursor:pointer;text-align:right;
+}
+.item-pick .ip-text{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-pick .ip-go{color:var(--muted);font-size:13px}
+.sheet-q{
+  width:100%;height:46px;border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:0 14px;font-family:inherit;font-size:15px;margin-bottom:10px;
+}
+.sheet-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sheet-list .combo-row{border-bottom:1px solid var(--line-2)}
+.sheet-list .combo-row:last-child{border-bottom:0}
+
 </style>
 </head>
 <body>
@@ -3498,12 +3514,10 @@ function lineFormHTML() {
     '<div class="entry">' +
       '<div class="entry-grid">' +
         '<label class="fld wide"><span>الصنف</span>' +
-          '<div class="combo"><input id="q-item" placeholder="اكتب كود أو اسم الصنف (مثال: DTF)" autocomplete="off" data-act="q-item">' +
-          '<div class="combo-list" id="q-item-list"></div></div></label>' +
+          '<button type="button" class="item-pick" id="q-item" data-act="open-items">' +
+          '<span class="ip-text">اختار الصنف</span><span class="ip-go">▾</span></button></label>' +
         '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
         '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
-        '<label class="fld"><span>نوع الشغل</span><select id="q-type">' + typeOptions(null) + '</select></label>' +
-        '<label class="fld"><span>القسم</span><select id="q-dept">' + deptOptions('') + '</select></label>' +
         '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="" placeholder="بيتحدد بعد الصنف" readonly style="background:#f2efe9;color:#6b6560"></label>' +
         '<label class="fld"><span>الرمز</span><input id="q-sym" readonly style="background:#f2efe9;color:#6b6560" placeholder="من الصنف"></label>' +
         '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
@@ -4209,6 +4223,28 @@ function autoPrice(force) {
   }
 }
 
+var chosenItemId = '';
+function openItemSheet() {
+  openModal('اختار الصنف',
+    '<input id="sheet-q" class="sheet-q" placeholder="دور بالاسم أو الكود أو DTF" data-act="sheet-search">' +
+    '<div id="sheet-list" class="sheet-list"></div>',
+    '<button class="btn" data-act="modal-close">إغلاق</button>');
+  renderSheet('');
+  setTimeout(function () { var q = document.getElementById('sheet-q'); if (q) q.focus(); }, 50);
+}
+function renderSheet(q) {
+  var box = document.getElementById('sheet-list');
+  if (!box) return;
+  var list = q ? itemMatches(q) : db.items.slice(0, 60);
+  box.innerHTML = list.map(function (it) {
+    return '<button type="button" class="combo-row" data-act="pick-item" data-id="' + it.id + '">' +
+      '<span class="cr-code">' + esc(it.code) + '</span>' +
+      '<span class="cr-name">' + esc(it.name) + '</span>' +
+      '<span class="cr-sym">' + esc(it.sym || '') + '</span>' +
+      '<span class="cr-price">' + (it.price == null ? '' : money(it.price)) + '</span>' +
+      '</button>';
+  }).join('') || '<div class="empty">مفيش صنف بالاسم ده</div>';
+}
 var itemPickIndex = -1;
 function itemScore(it, q) {
   var code = String(it.code || '').toLowerCase();
@@ -4252,16 +4288,22 @@ function hideItemList() {
 function pickItem(itemId) {
   var it = itemById(itemId);
   if (!it) return;
+  chosenItemId = it.id;
   var inp = document.getElementById('q-item');
-  if (inp) inp.value = it.code + ' — ' + it.name;
+  if (inp) { var txt = inp.querySelector('.ip-text'); if (txt) txt.textContent = it.code + ' — ' + it.name; }
+  closeModal();
   var sy = document.getElementById('q-sym'); if (sy) sy.value = it.sym || '';
   var se = document.getElementById('q-serial'); if (se) se.value = peekSerial();
   var pr = document.getElementById('q-price');
   if (pr) { pr.value = (it.price == null ? '' : it.price); pr.dataset.auto = '1'; }
-  var ty = document.getElementById('q-type');
-  if (ty) ty.value = (it.plan && it.plan.length) ? '' : (ty.value || '');
   hideItemList();
   var q = document.getElementById('q-qty'); if (q) q.focus();
+}
+function clearPicked() {
+  chosenItemId = '';
+  var inp = document.getElementById('q-item');
+  if (inp) { var txt = inp.querySelector('.ip-text'); if (txt) txt.textContent = 'اختار الصنف'; }
+  clearDerived();
 }
 function clearDerived() {
   ['q-sym', 'q-price', 'q-serial'].forEach(function (id) {
@@ -4290,29 +4332,23 @@ function readImageFile(file, cb) {
 
 /* ------------------------------ قراءة الفورم ----------------------------- */
 function readLineForm() {
-  var it = findItem(val('q-item'));
+  var it = itemById(chosenItemId);
   if (!it) return { error: 'اختار الصنف من القايمة' };
   var qty = num(val('q-qty'));
   if (qty <= 0) return { error: 'الكمية لازم تكون أكبر من صفر' };
   var priceRaw = val('q-price');
   var sym = it.sym || val('q-sym') || '';
-  var plan;
-  if (it.plan && it.plan.length) plan = it.plan.slice();
-  else if (it.plan && !it.plan.length) plan = [];
-  else {
-    var jt = jobType(val('q-type'));
-    plan = jt ? jt.stages.slice() : [];
-  }
+  var plan = (it.plan || []).slice();
   var price = priceRaw === '' ? (it.price == null ? 0 : num(it.price)) : num(priceRaw);
   return {
     line: {
       id: uid('l-'), serial: nextSerial(), sym: sym, image: pendingImage || '',
       itemId: it.id, itemCode: it.code, itemName: it.name,
-      departmentCode: val('q-dept'),
+      departmentCode: '',
       desc: val('q-desc'), material: val('q-material'), rawQty: val('q-raw'),
       qty: qty, price: price,
       designer: val('q-designer') || userName(), note: val('q-note'),
-      jobTypeId: val('q-type') || '', plan: plan, stageIdx: 0, done: false, history: []
+      jobTypeId: it.jobTypeId || '', plan: plan, stageIdx: 0, done: false, history: []
     }
   };
 }
@@ -4350,7 +4386,7 @@ function handleAct(act, el, ev) {
       syncDraftHeader();
       var r = readLineForm();
       if (r.error) { var e = document.getElementById('q-err'); if (e) e.textContent = r.error; return; }
-      draft.lines.push(r.line); pendingImage = null; saveDraft(); render();
+      draft.lines.push(r.line); pendingImage = null; chosenItemId = ''; saveDraft(); render();
       toast('اتضاف: ' + r.line.itemName + ' — ' + money(num(r.line.qty) * num(r.line.price)));
       break;
     }
@@ -4382,7 +4418,7 @@ function handleAct(act, el, ev) {
       var ro = readLineForm();
       if (ro.error) { var eo = document.getElementById('q-err'); if (eo) eo.textContent = ro.error; return; }
       var ord = byId(db.orders, id); if (!ord) return;
-      ord.lines.push(ro.line); pendingImage = null;
+      ord.lines.push(ro.line); pendingImage = null; chosenItemId = '';
       audit(ord, 'إضافة سطر: ' + ro.line.itemName);
       if (ro.line.designer) notify(ro.line.designer, 'شغلانة جديدة عندك: ' + ro.line.itemName + ' — طلبية ' + ord.no, '#/order/' + ord.id);
       save(); render(); toast('اتضاف سطر جديد');
@@ -4397,6 +4433,7 @@ function handleAct(act, el, ev) {
       break;
     }
 
+    case 'open-items': openItemSheet(); break;
     case 'pick-item': pickItem(id); break;
     case 'line-record': recordModal(id); break;
     case 'plan-edit': planModal(id); break;
@@ -4713,6 +4750,7 @@ document.addEventListener('change', function (ev) {
   }
   else if (act === 'board-stage') { boardFilter.stage = el.value; render(); }
   else if (act === 'board-designer') { boardFilter.designer = el.value; render(); }
+  else if (act === 'sheet-search') { renderSheet(el.value); }
   else if (act === 'q-image') {
     var f = el.files && el.files[0];
     readImageFile(f, function (data) {
@@ -4756,19 +4794,14 @@ document.addEventListener('input', function (ev) {
     el._t = setTimeout(function () { render(); var b = document.getElementById('board-q'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 400);
   }
   else if (act === 'q-item') {
-    renderItemList(el.value);
-    var exact = findItem(el.value);
-    if (exact) { var syx = document.getElementById('q-sym'); if (syx) syx.value = exact.sym || ''; }
-    else clearDerived();
-    var it = exact;
-    var ty = document.getElementById('q-type');
-    if (it && ty && it.jobTypeId) ty.value = it.jobTypeId;
+    var it = itemById(chosenItemId);
     autoPrice(true);
     var sy = document.getElementById('q-sym'); if (sy) sy.value = it ? (it.sym || '') : '';
     var se = document.getElementById('q-serial'); if (se) se.value = peekSerial();
   }
   else if (act === 'q-qty' || act === 'd-customer') { autoPrice(false); }
   else if (act === 'q-price') { el.dataset.auto = '0'; }
+  else if (act === 'sheet-search') { renderSheet(el.value); }
 });
 
 document.addEventListener('keydown', function (ev) {
@@ -4800,11 +4833,11 @@ document.addEventListener('keydown', function (ev) {
   var entry = t.closest('.entry');
   if (entry && t.tagName !== 'BUTTON') {
     var itemEl = document.getElementById('q-item');
-    if (itemEl && itemEl.value && !findItem(itemEl.value)) {
+    if (!chosenItemId) {
       ev.preventDefault();
-      renderItemList(itemEl.value);
       var err = document.getElementById('q-err');
-      if (err) err.textContent = 'اختار الصنف من القايمة الأول';
+      if (err) err.textContent = 'اختار الصنف الأول';
+      openItemSheet();
       return;
     }
     ev.preventDefault();
