@@ -3241,22 +3241,28 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
+var BUILD_STAMP = 'v2026-12-27-1430';
 function loginHTML(err) {
-  var setup = auth.accounts === 0;
+  var setup = (auth.accounts === 0) || authShowSetup;
+  var busy = !!authBusy;
   return '<div class="login">' +
     '<div class="login-head"><span class="brand-mark">ف</span><div><b>' + esc(db.settings.shop) + '</b>' +
       '<i>' + (setup ? 'أول مرة — اعمل حساب المدير' : 'تسجيل الدخول') + '</i></div></div>' +
     (setup
       ? '<div class="hint" style="margin-bottom:10px">مفيش حسابات على السيرفر لسه. اعمل حساب المدير (صاحب المحل): الاسم واسم المستخدم وكلمة سر. الحسابات بتتحفظ على السيرفر مش على الجهاز.</div>' +
         '<label class="fld"><span>الاسم</span><input id="lg-name" autocomplete="off" placeholder="اسمك"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="off" placeholder="username"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"></label>' +
         '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل"></label>' +
-        '<div class="login-pin"><button class="btn primary" data-act="setup-go">اعمل الحساب وادخل</button></div>'
-      : '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" placeholder="username"></label>' +
+        '<div class="login-pin"><button class="btn primary" data-act="setup-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتعمل الحساب…' : 'اعمل الحساب وادخل') + '</button></div>'
+      : '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"></label>' +
         '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••"></label>' +
-        '<div class="login-pin"><button class="btn primary" data-act="login-go">دخول</button></div>') +
-    (err ? '<div class="err" style="margin-top:10px">' + esc(err) + '</div>' : '') +
-    '<div class="hint" style="margin-top:18px;font-size:12px">لو مش معاك حساب، كلّم مدير المحل يعملك واحد.</div>' +
+        '<div class="login-pin"><button class="btn primary" data-act="login-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتم الدخول…' : 'دخول') + '</button></div>') +
+    (err ? '<div class="err" style="margin-top:10px;background:#fdecea;border:1px solid #f5c2bd;border-radius:10px;padding:10px">' + esc(err) + '</div>' : '') +
+    (setup
+      ? '<button class="btn" style="margin-top:14px;width:100%" data-act="show-login">عندي حساب بالفعل — دخول</button>'
+      : '<button class="btn" style="margin-top:14px;width:100%" data-act="show-setup">أول مرة في النظام؟ اعمل حساب المدير</button>') +
+    '<div class="hint" style="margin-top:12px;font-size:12px">لو مش معاك حساب، كلّم مدير المحل يعملك واحد.</div>' +
+    '<div class="hint" style="margin-top:6px;font-size:10.5px;color:#b8b1a6">' + BUILD_STAMP + '</div>' +
     '</div>';
 }
 function matchesView(l) { var v = viewAs(); return v === 'all' || (l.designer || '') === v; }
@@ -4554,6 +4560,8 @@ function setPinHTML() {
     '</div></div>';
 }
 var loginErr = '';
+var authBusy = false;
+var authShowSetup = false;
 var spErr = '';
 function readImageFile(file, cb) {
   if (!file) return cb(null);
@@ -4860,9 +4868,12 @@ function handleAct(act, el, ev) {
     }
 
     case 'login-go': {
-      var lu = val('lg-user').trim(), lp = val('lg-pass');
+      if (authBusy) return;
+      var lu = val('lg-user').trim().toLowerCase(), lp = val('lg-pass');
       if (!lu || !lp) { loginErr = 'اكتب اسم المستخدم وكلمة السر'; render(); break; }
+      authBusy = true; loginErr = ''; render();
       api('login', { username: lu, password: lp }).then(function (r) {
+        authBusy = false;
         if (!r || !r.ok) {
           loginErr = (r && r.locked) ? ((r.error || 'الحساب مقفول') ) : ((r && r.error) || 'مش عارف ادخل');
           render(); return;
@@ -4875,19 +4886,35 @@ function handleAct(act, el, ev) {
         if (r.db && r.db.orders) { db = migrate(r.db); saveLocal(); }
         else { pushNow(); }
         go('#/home'); render(); toast('أهلاً ' + r.user.name);
-      }).catch(function (e) { loginErr = 'تعذر الاتصال بالسيرفر'; render(); });
+      }).catch(function (e) { authBusy = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
+    case 'show-setup': authShowSetup = true; loginErr = ''; render(); break;
+    case 'show-login': authShowSetup = false; loginErr = ''; render(); break;
     case 'setup-go': {
-      var sn = val('lg-name').trim(), su = val('lg-user').trim(), sp = val('lg-pass');
-      if (!sn || !su || sp.length < 6) { loginErr = 'الاسم واسم المستخدم وكلمة سر ٦ حروف على الأقل'; render(); break; }
+      if (authBusy) return;
+      var sn = val('lg-name').trim(), su = val('lg-user').trim().toLowerCase(), sp = val('lg-pass');
+      if (!sn) { loginErr = 'اكتب اسمك'; render(); break; }
+      if (!su) { loginErr = 'اكتب اسم مستخدم بالإنجليزي'; render(); break; }
+      if (sp.length < 6) { loginErr = 'كلمة السر ٦ حروف أو أرقام على الأقل'; render(); break; }
+      authBusy = true; loginErr = ''; render();
       api('bootstrap', { name: sn, username: su, password: sp }).then(function (r) {
-        if (!r || !r.ok) { loginErr = (r && r.error) || 'مش عارف اعمل الحساب'; render(); return; }
+        authBusy = false;
+        if (!r || !r.ok) {
+          loginErr = (r && r.error) || 'مش عارف اعمل الحساب';
+          auth.accounts = -1;
+          fetch(SYNC_URL).then(function (x) { return x.json(); }).then(function (h) {
+            if (h && typeof h.accounts === 'number') auth.accounts = h.accounts;
+            if (auth.accounts > 0) loginErr = 'فيه حساب مدير موجود بالفعل على السيرفر — سجّل دخول باسم المستخدم وكلمة السر';
+            render();
+          }).catch(function () { render(); });
+          render(); return;
+        }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; auth.accounts = 1; loginErr = '';
         db.settings.viewAs = 'all';
         pushNow();
         go('#/home'); render(); toast('اتعمل حساب المدير');
-      }).catch(function () { loginErr = 'تعذر الاتصال بالسيرفر'; render(); });
+      }).catch(function () { authBusy = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
     case 'logout': {
