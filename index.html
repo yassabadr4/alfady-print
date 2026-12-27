@@ -3752,6 +3752,9 @@ function viewOrder(id) {
   var o = byId(db.orders, id);
   currentFormCustomerId = o ? o.customerId : '';
   if (!o) return '<div class="card"><div class="card-body empty">الطلبية مش موجودة</div></div>';
+  if (!isManager() && !o.lines.some(function (l) { return (l.designer || '') === userName(); })) {
+    return '<div class="card"><div class="card-body empty">الطلبية دي مش من شغلك</div></div>';
+  }
   var c = cust(o.customerId);
   var total = orderTotal(o), dep = num(o.deposit);
   var openN = o.lines.filter(function (l) { return !l.done; }).length;
@@ -4126,6 +4129,21 @@ function viewTypes() {
 }
 
 var acctList = null;
+var createdAccounts = [];
+var AR2LAT = {'ا':'a','أ':'a','إ':'a','آ':'a','ب':'b','ت':'t','ث':'th','ج':'g','ح':'h','خ':'kh','د':'d','ذ':'z','ر':'r','ز':'z','س':'s','ش':'sh','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'k','ك':'k','ل':'l','م':'m','ن':'n','ه':'h','و':'o','ي':'y','ى':'a','ة':'a','ئ':'e','ؤ':'o','ء':'',' ':'','-':'','_':''};
+function latinName(nm) {
+  var out = '';
+  for (var i = 0; i < nm.length; i++) {
+    var ch = nm.charAt(i);
+    out += (AR2LAT[ch] !== undefined ? AR2LAT[ch] : (/[A-Za-z0-9]/.test(ch) ? ch.toLowerCase() : ''));
+  }
+  return out.slice(0, 14) || 'user';
+}
+function randPass() {
+  var cs = 'abcdefghjkmnpqrstuvwxyz23456789', p = '';
+  for (var i = 0; i < 6; i++) p += cs.charAt(Math.floor(Math.random() * cs.length));
+  return p;
+}
 function loadAccounts(then) {
   api('users.list').then(function (r) {
     acctList = (r && r.ok) ? r.users : [];
@@ -4161,7 +4179,18 @@ function viewTeam() {
       '<label class="fld"><span>الدور</span><select id="ntm-role"><option value="designer">مصمم</option>' +
         '<option value="print">طباعة</option><option value="manager">مدير</option></select></label>' +
       '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button>' +
-        '<span class="err" id="team-err"></span></div></div></div>';
+        '<button class="btn" data-act="team-bulk">اعمل حسابات لكل الفريق</button>' +
+        '<span class="err" id="team-err"></span></div></div></div>' +
+    (createdAccounts.length
+      ? '<div class="sec"><h2>الحسابات اللي اتعملت دلوقتي</h2><span class="sec-sub">كلمات السر تظهر هنا مرة واحدة — نزّلها وسلّمها لكل واحد بنفسك</span></div>' +
+        '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl">' +
+        '<thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>كلمة السر</th><th>الدور</th></tr></thead><tbody>' +
+        createdAccounts.map(function (a) {
+          return '<tr><td>' + esc(a.name) + '</td><td dir="ltr">' + esc(a.username) + '</td><td dir="ltr"><b>' + esc(a.password) + '</b></td><td>' + roleLabel(a.role) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<div class="entry-foot"><button class="btn primary" data-act="team-bulk-csv">تنزيل القائمة CSV</button></div>' +
+        '</div></div>'
+      : '');
 }
 
 function viewSettings() {
@@ -4877,6 +4906,34 @@ function handleAct(act, el, ev) {
       });
       break;
     }
+    case 'team-bulk': {
+      if (!isManager()) { toast('المدير بس'); return; }
+      var have = {};
+      (acctList || []).forEach(function (u) { have[u.name] = 1; });
+      var todo = db.team.filter(function (u) { return !have[u.name]; });
+      if (!todo.length) { toast('كل الفريق عنده حسابات'); return; }
+      createdAccounts = [];
+      var queue = todo.slice();
+      (function nextOne() {
+        if (!queue.length) { acctList = null; render(); toast('اتعملت ' + createdAccounts.length + ' حسابات'); return; }
+        var u = queue.shift();
+        var base = latinName(u.name), un = base, n = 2;
+        while ((acctList || []).some(function (x) { return x.username === un; }) || createdAccounts.some(function (x) { return x.username === un; })) { un = base + (n++); }
+        var pw = randPass();
+        api('users.create', { name: u.name, username: un, password: pw, role: (u.role === 'manager' ? 'manager' : (u.role === 'print' ? 'print' : 'designer')) })
+          .then(function (r) {
+            if (r && r.ok) createdAccounts.push({ name: u.name, username: un, password: pw, role: r.user.role });
+            nextOne();
+          }).catch(function () { nextOne(); });
+      })();
+      break;
+    }
+    case 'team-bulk-csv': {
+      var rows = [['الاسم', 'اسم المستخدم', 'كلمة السر', 'الدور']];
+      createdAccounts.forEach(function (a) { rows.push([a.name, a.username, a.password, roleLabel(a.role)]); });
+      exportCSV('accounts', rows);
+      break;
+    }
     case 'team-new': {
       var tn = val('ntm-name').trim(), tu = val('ntm-user').trim(), tp = val('ntm-pass');
       if (!tn || !tu || tp.length < 6) { var te = document.getElementById('team-err'); if (te) te.textContent = 'الاسم واسم المستخدم وكلمة سر ٦ حروف'; return; }
@@ -4998,7 +5055,7 @@ document.addEventListener('click', function (ev) {
   if (!el) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
-       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image'].indexOf(act) >= 0) return;
+       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image'].indexOf(act) >= 0) return;
   if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href') !== '#') return;
   ev.preventDefault();
   handleAct(act, el, ev);
