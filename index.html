@@ -470,6 +470,18 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .sheet-list .combo-row{border-bottom:1px solid var(--line-2)}
 .sheet-list .combo-row:last-child{border-bottom:0}
 
+/* ---------------- lines table ---------------- */
+.ltbl th{font-size:11.5px}
+.ltbl td{vertical-align:top;padding:10px}
+.titem{display:flex;align-items:center;gap:8px;min-width:140px}
+.titem span{display:flex;flex-direction:column}
+.titem i{font-style:normal;font-size:12px;color:var(--muted)}
+.plan-cell{min-width:170px}
+.plan-cell .plan{margin-top:0}
+@media (max-width:860px){
+  .ltbl th,.ltbl td{white-space:nowrap}
+}
+
 </style>
 </head>
 <body>
@@ -3516,15 +3528,15 @@ function lineFormHTML() {
         '<label class="fld wide"><span>الصنف</span>' +
           '<button type="button" class="item-pick" id="q-item" data-act="open-items">' +
           '<span class="ip-text">اختار الصنف</span><span class="ip-go">▾</span></button></label>' +
-        '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
-        '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
-        '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="" placeholder="بيتحدد بعد الصنف" readonly style="background:#f2efe9;color:#6b6560"></label>' +
         '<label class="fld"><span>الرمز</span><input id="q-sym" readonly style="background:#f2efe9;color:#6b6560" placeholder="من الصنف"></label>' +
-        '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
+        '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="" placeholder="بيتحدد بعد الصنف" readonly style="background:#f2efe9;color:#6b6560"></label>' +
         '<label class="fld wide"><span>الوصف</span><input id="q-desc" placeholder="وصف الشغل"></label>' +
+        '<label class="fld wide"><span>ملاحظات</span><input id="q-note" placeholder="ملاحظة تروح للورشة"></label>' +
         '<label class="fld"><span>الخامة</span><input id="q-material" placeholder="DTF / سبلميشن / فينيل"></label>' +
         '<label class="fld"><span>كمية الخام</span><input id="q-raw" placeholder="مثال: 4 رول"></label>' +
-        '<label class="fld wide"><span>ملاحظات</span><input id="q-note" placeholder="ملاحظة تروح للورشة"></label>' +
+        '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
+        '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
+        '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
       '</div>' +
       '<div class="imgrow">' +
         '<label class="imgpick"><input id="q-image" type="file" accept="image/*" data-act="q-image">' +
@@ -3532,11 +3544,10 @@ function lineFormHTML() {
         '<div class="imgprev" id="q-imgprev"></div>' +
       '</div>' +
       '<div class="entry-foot">' +
-        '<button class="btn primary" data-act="draft-add-line">إضافة السطر</button>' +
+        '<button class="btn primary" data-act="draft-add-line">أضافه</button>' +
         '<span class="hint"><span class="kbd">Enter</span> من أي خانة تضيف السطر</span>' +
         '<span class="err" id="q-err"></span>' +
       '</div>' +
-      '<datalist id="dl-items">' + itemOptions() + '</datalist>' +
     '</div>';
 }
 
@@ -3551,26 +3562,34 @@ function planChips(l) {
 function linesListHTML(lines, opts) {
   opts = opts || {};
   if (!lines.length) return '<div class="empty">مفيش سطور لسه</div>';
-  return '<div class="llist">' + lines.map(function (l, idx) {
-    return '<div class="lrow">' +
-      '<div class="lrow-top">' +
-        (l.image ? '<img class="lthumb" src="' + l.image + '" alt="">' : '<span class="lrow-i">' + (idx + 1) + '</span>') +
-        '<span class="lrow-name"><b>' + esc(l.itemName) + '</b>' +
-          '<i>' + esc(l.symbol || '') + (l.desc ? ' · ' + esc(l.desc) : '') + '</i></span>' +
-        '<span class="lrow-qty">' + money(l.qty) + '</span>' +
-      '</div>' +
-      planChips(l) +
-      '<div class="lrow-foot">' +
-        '<span class="muted">' + esc(l.designer || '—') + ' · ' + money(num(l.qty) * num(l.price)) + ' ' + esc(db.settings.currency) + '</span>' +
-        '<span class="lrow-acts">' +
-          (opts.actions === false ? '' :
-            '<button class="btn sm" data-act="plan-edit" data-id="' + l.id + '">الخطة</button>' +
-            ((l.plan && l.plan.length && !l.done) ? '<button class="btn sm" data-act="line-record" data-id="' + l.id + '">تسجيل</button>' : '') +
-            '<button class="btn sm danger" data-act="line-del" data-id="' + l.id + '">حذف</button>') +
-        '</span>' +
-      '</div>' +
-    '</div>';
-  }).join('') + '</div>';
+  var rows = lines.map(function (l, idx) {
+    var plan = (l.plan && l.plan.length)
+      ? planChips(l)
+      : '<span class="st">بدون مراحل</span>';
+    return '<tr>' +
+      '<td class="num">' + (idx + 1) + '</td>' +
+      '<td><div class="titem">' +
+        (l.image ? '<img class="lthumb" src="' + l.image + '" alt="">' : '') +
+        '<span><b>' + esc(l.itemName) + '</b>' +
+        (l.desc ? '<i>' + esc(l.desc) + '</i>' : '') + '</span></div></td>' +
+      '<td class="num">' + esc(l.sym || '') + '</td>' +
+      '<td class="num">' + esc(l.serial || '') + '</td>' +
+      '<td class="num">' + money(l.qty) + '</td>' +
+      '<td class="num">' + money(l.price) + '</td>' +
+      '<td class="num"><b>' + money(num(l.qty) * num(l.price)) + '</b></td>' +
+      '<td>' + esc(l.designer || '—') + '</td>' +
+      '<td class="plan-cell">' + plan + '</td>' +
+      '<td class="actions">' +
+        (opts.actions === false ? '' :
+          '<button class="btn sm" data-act="plan-edit" data-id="' + l.id + '">الخطة</button>' +
+          ((l.plan && l.plan.length && !l.done) ? '<button class="btn sm" data-act="line-record" data-id="' + l.id + '">تسجيل</button>' : '') +
+          '<button class="btn sm danger" data-act="line-del" data-id="' + l.id + '">حذف</button>') +
+      '</td>' +
+      '</tr>';
+  }).join('');
+  return '<div class="table-wrap"><table class="tbl ltbl">' +
+    '<thead><tr><th>#</th><th>الصنف</th><th>الرمز</th><th>رقم الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th>المصمم</th><th>خطة المراحل</th><th></th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table></div>';
 }
 
 function viewNewOrder() {
