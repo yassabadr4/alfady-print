@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2680';
+var BUILD_STAMP = 'v2026-12-27-2690';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1842,7 +1842,7 @@ function viewReports() {
 
   var today = todayISO();
   var todayOrders = db.orders.filter(function (o) { return o.date === today; });
-  var takings = todayOrders.reduce(function (n, o) { return n + num(o.deposit); }, 0);
+  var takings = takingsOn(today);
   var todayValue = todayOrders.reduce(function (n, o) { return n + orderTotal(o); }, 0);
   var holders = holdersDump();
   var holderRows = Object.keys(holders).map(function (k) { return { name: k, h: holders[k] }; })
@@ -1859,7 +1859,7 @@ function viewReports() {
     '<div class="page-head"><div><h1>التقارير</h1><div class="sub">اضغط تصدير لأي تقرير ينزل Excel</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-dashboard">تصدير لوحة المدير</button></div>' +
     '<div class="money-strip">' +
-      '<div><b>' + money(takings) + '</b><span>تحصيل النهاردة (عربون)</span></div>' +
+      '<div><b>' + money(takings) + '</b><span>تحصيل النهاردة</span></div>' +
       '<div><b>' + money(todayValue) + '</b><span>قيمة طلبيات النهاردة</span></div>' +
       '<div><b>' + todayOrders.length + '</b><span>عدد الطلبيات</span></div>' +
       '<div><b>' + stuck.length + '</b><span>سطر متأخر</span></div>' +
@@ -1887,14 +1887,27 @@ function viewReports() {
 /* ------------------------------- التنبيهات ------------------------------- */
 /* ------------------------- تقفيل اليوم + شاشة الورشة --------------------- */
 function todayOrders() { var t = todayISO(); return db.orders.filter(function (o) { return o.date === t; }); }
+function takingsOn(iso) {
+  var t = 0;
+  db.orders.forEach(function (o) {
+    var pays = o.payments || [];
+    if (pays.length) {
+      pays.forEach(function (p) { if (isoLocal(p.at) === iso) t += num(p.amount); });
+    } else if (o.date === iso) {
+      t += num(o.deposit);
+    }
+  });
+  return t;
+}
 function owedTotal() { var t = 0; db.orders.forEach(function (o) { if (o.stopped) return; t += Math.max(0, orderTotal(o) - num(o.deposit)); }); return t; }
 function owedStopped() { var t = 0; db.orders.forEach(function (o) { if (!o.stopped) return; t += Math.max(0, orderTotal(o) - num(o.deposit)); }); return t; }
 function lastClose() { var c = db.settings.closings || []; return c.length ? c[c.length - 1] : null; }
 function viewClose() {
   var t = todayISO();
   var list = todayOrders().sort(function (a, b) { return b.no - a.no; });
-  var cash = 0, val = 0;
-  list.forEach(function (o) { cash += num(o.deposit); val += orderTotal(o); });
+  var val = 0;
+  list.forEach(function (o) { val += orderTotal(o); });
+  var cash = takingsOn(t);
   var lc = lastClose();
   var closedToday = lc && lc.date === t;
   var rows = list.map(function (o) {
@@ -3077,6 +3090,7 @@ function handleAct(act, el, ev) {
         createdBy: userName(), createdAt: Date.now(), lines: draft.lines,
         events: [{ at: Date.now(), by: userName(), text: 'فتح الطلبية' }]
       };
+      if (num(o.deposit) > 0) o.payments = [{ at: Date.now(), amount: num(o.deposit), by: userName(), note: 'عربون مع الطلبية' }];
       db.orders.push(o);
       o.lines.forEach(function (l) {
         if (l.designer) notify(l.designer, 'تم تسجيل أوردر باسمك يا ' + l.designer + ': ' + l.itemName + ' — طلبية ' + o.no + ' · مرحلة ' + stageName(l.plan[l.stageIdx] || l.plan[0]) + ' · كمية ' + money(l.qty), '#/order/' + o.id);
@@ -3486,8 +3500,8 @@ function handleAct(act, el, ev) {
     case 'close-save': {
       var t2 = todayISO();
       if (!db.settings.closings) db.settings.closings = [];
-      var ls = todayOrders(); var cash2 = 0, val2 = 0;
-      ls.forEach(function (o) { cash2 += num(o.deposit); val2 += orderTotal(o); });
+      var ls = todayOrders(); var cash2 = takingsOn(t2), val2 = 0;
+      ls.forEach(function (o) { val2 += orderTotal(o); });
       db.settings.closings.push({
         date: t2, by: val('cl-by') || userName(), at: Date.now(),
         cash: cash2, value: val2, orders: ls.length, owed: owedTotal(), note: val('cl-note')
