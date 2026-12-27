@@ -603,6 +603,14 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   .psign{gap:10px;font-size:11px;margin-top:16px}
 }
 
+/* ---------------- اقتراحات العميل ---------------- */
+.sugg{display:none;margin-top:6px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.sugg-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:right;padding:9px 12px;border:0;border-bottom:1px solid var(--line-2);background:#fff;font:inherit;cursor:pointer}
+.sugg-row:last-child{border-bottom:0}
+.sugg-row b{font-size:14.5px;font-weight:600}
+.sugg-row i{font-style:normal;font-size:12px;color:var(--muted)}
+.sugg-row:active{background:var(--brand-soft)}
+
 </style>
 </head>
 <body>
@@ -3315,7 +3323,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2020';
+var BUILD_STAMP = 'v2026-12-27-2030';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3953,6 +3961,28 @@ function linesListHTML(lines, opts) {
     '<tbody>' + rows + '</tbody></table></div>';
 }
 
+function custSearch(q, max) {
+  var t = String(q || '').trim().toLowerCase();
+  if (t.length < 2) return [];
+  var out = [], n = 0;
+  for (var i = 0; i < db.customers.length && n < (max || 8); i++) {
+    var c = db.customers[i];
+    var hay = (c.name || '') + ' ' + (c.code || '') + ' ' + (c.phone || '');
+    if (hay.toLowerCase().indexOf(t) >= 0) { out.push(c); n++; }
+  }
+  return out;
+}
+function showCustSugg(q) {
+  var box = document.getElementById('d-cust-sugg');
+  if (!box) return;
+  var list = custSearch(q, 8);
+  if (!list.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.innerHTML = list.map(function (c) {
+    return '<button type="button" class="sugg-row" data-act="pick-cust" data-id="' + c.id + '">' +
+      '<b>' + esc(c.name) + '</b><i>' + esc(c.code) + (c.phone ? ' · ' + esc(c.phone) : '') + '</i></button>';
+  }).join('');
+}
 function viewNewOrder() {
   loadDraft();
   currentFormCustomerId = (findCustomer(draft.customerText) || {}).id || '';
@@ -3964,7 +3994,8 @@ function viewNewOrder() {
     '<div class="card"><div class="card-body">' +
       '<div class="entry-grid">' +
         '<label class="fld wide"><span>العميل</span>' +
-          '<input id="d-customer" list="dl-customers" autocomplete="off" placeholder="اكتب كود أو اسم العميل أو الموبايل" value="' + esc(draft.customerText) + '" data-act="d-customer"></label>' +
+          '<input id="d-customer" list="dl-customers" autocomplete="off" placeholder="اكتب كود أو اسم العميل أو الموبايل" value="' + esc(draft.customerText) + '" data-act="d-customer">' +
+          '<div class="sugg" id="d-cust-sugg"></div></label>' +
         '<label class="fld"><span>التاريخ</span><input id="d-date" type="date" value="' + esc(draft.date) + '"></label>' +
         '<label class="fld"><span>العربون</span><input id="d-deposit" type="number" step="any" min="0" inputmode="decimal" value="' + esc(draft.deposit) + '"></label>' +
         '<label class="fld"><span>مستعجل؟</span><select id="d-rush">' +
@@ -5311,6 +5342,16 @@ function handleAct(act, el, ev) {
       save(); render(); toast('اتقفل يوم ' + dmy(t2));
       break;
     }
+    case 'pick-cust': {
+      var cid = el.getAttribute('data-id');
+      var c = byId(db.customers, cid);
+      if (!c) return;
+      draft.customerText = (c.code ? c.code + ' — ' : '') + c.name;
+      saveDraft();
+      render();
+      toast('العميل: ' + c.name);
+      break;
+    }
     case 'order-rush': {
       var oru = byId(db.orders, id); if (!oru) return;
       oru.rush = !oru.rush;
@@ -5796,7 +5837,7 @@ document.addEventListener('input', function (ev) {
     var sy = document.getElementById('q-sym'); if (sy) sy.value = it ? (it.sym || '') : '';
     var se = document.getElementById('q-serial'); if (se) se.value = peekSerial();
   }
-  else if (act === 'q-qty' || act === 'd-customer') { autoPrice(false); updatePriceBar(); }
+  else if (act === 'q-qty' || act === 'd-customer') { autoPrice(false); updatePriceBar(); if (act === 'd-customer') showCustSugg(el.value); }
   else if (act === 'q-price') { el.dataset.auto = '0'; updatePriceBar(); }
   else if (act === 'sheet-search') { renderSheet(el.value); }
 });
