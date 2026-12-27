@@ -3470,7 +3470,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2350';
+var BUILD_STAMP = 'v2026-12-27-2360';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4225,11 +4225,11 @@ function linesListHTML(lines, opts) {
       '<td class="plan-cell">' + plan + '</td>' +
       '<td class="actions">' +
         (opts.actions === false ? '' :
-          '<button class="btn sm" data-act="plan-edit" data-id="' + l.id + '">الخطة</button>' +
-          '<button class="btn sm' + (reprintCount(l) ? ' danger' : '') + '" data-act="reprint" data-id="' + l.id + '">إعادة طباعة' + (reprintCount(l) ? ' (' + reprintCount(l) + ')' : '') + '</button>' +
-          ((l.versions && l.versions.length) ? '<button class="btn sm" data-act="versions" data-id="' + l.id + '">النسخ (' + l.versions.length + ')</button>' : '') +
-          ((l.plan && l.plan.length && !l.done) ? '<button class="btn sm" data-act="line-record" data-id="' + l.id + '">تسجيل</button>' : '') +
-          '<button class="btn sm danger" data-act="line-del" data-id="' + l.id + '">حذف</button>') +
+          (isManager() ? '<button class="btn sm" data-act="plan-edit" data-id="' + l.id + '">الخطة</button>' : '') +
+          ((isManager() || hasPerm('print')) ? '<button class="btn sm' + (reprintCount(l) ? ' danger' : '') + '" data-act="reprint" data-id="' + l.id + '">إعادة طباعة' + (reprintCount(l) ? ' (' + reprintCount(l) + ')' : '') + '</button>' : '') +
+          ((l.versions && l.versions.length && (isManager() || hasPerm('designer'))) ? '<button class="btn sm" data-act="versions" data-id="' + l.id + '">النسخ (' + l.versions.length + ')</button>' : '') +
+          ((l.plan && l.plan.length && !l.done && (isManager() || hasPerm('designer') || hasPerm('code') || hasPerm('print') || hasPerm('deliver'))) ? '<button class="btn sm" data-act="line-record" data-id="' + l.id + '">تسجيل</button>' : '') +
+          (isManager() ? '<button class="btn sm danger" data-act="line-del" data-id="' + l.id + '">حذف</button>' : '')) +
       '</td>' +
       '</tr>';
   }).join('');
@@ -5532,7 +5532,7 @@ function handleAct(act, el, ev) {
       save(); render(); toast(movedTxt);
       break;
     }
-    case 'plan-edit': planModal(id); break;
+    case 'plan-edit': if (!isManager()) { toast('تعديل الخطة للمدير بس'); return; } planModal(id); break;
 
     case 'plan-up': case 'plan-down': case 'plan-rm': case 'plan-add': {
       var hp = findLine(id); if (!hp) return;
@@ -5606,13 +5606,26 @@ function handleAct(act, el, ev) {
     }
 
     case 'line-del': {
+      if (!isManager()) { toast('حذف السطر للمدير بس'); return; }
       var hd = findLine(id); if (!hd) return;
-      if (!confirm('تحذف السطر ده؟')) return;
-      var arr = hd.order.lines;
-      audit(hd.order, 'حذف سطر: ' + hd.line.itemName);
-      arr.splice(arr.indexOf(hd.line), 1);
-      if (!arr.length) db.orders.splice(db.orders.indexOf(hd.order), 1);
-      save(); render(); toast('اتحذف');
+      openModal('حذف سطر',
+        '<div class="hint">هتشيل «' + esc(hd.line.itemName) + '» من طلبية ' + hd.order.no + ' خالص — من الإجمالي ومن طوابير المراحل.</div>',
+        '<button class="btn danger" data-act="line-del-yes" data-id="' + hd.line.id + '">احذف</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'line-del-yes': {
+      if (!isManager()) { toast('حذف السطر للمدير بس'); closeModal(); return; }
+      var hd2 = findLine(id); if (!hd2) { closeModal(); return; }
+      var arr = hd2.order.lines;
+      var idx2 = arr.indexOf(hd2.line);
+      if (idx2 >= 0) arr.splice(idx2, 1);
+      audit(hd2.order, 'حذف سطر: ' + hd2.line.itemName);
+      if (!arr.length) {
+        var oi = db.orders.indexOf(hd2.order);
+        if (oi >= 0) db.orders.splice(oi, 1);
+      }
+      save(); closeModal(); render(); toast('اتحذف السطر');
       break;
     }
 
@@ -5672,6 +5685,7 @@ function handleAct(act, el, ev) {
       break;
     }
     case 'reprint': {
+      if (!(isManager() || hasPerm('print'))) { toast('إعادة الطباعة للمدير أو الطباعة بس'); return; }
       var hrp = findLine(id); if (!hrp) return;
       var lrp = hrp.line;
       var causeOpts = '<option value="العميل">العميل</option>' +
