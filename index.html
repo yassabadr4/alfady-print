@@ -3530,7 +3530,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2460';
+var BUILD_STAMP = 'v2026-12-27-2470';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -6676,6 +6676,14 @@ function checkForUpdate() {
     .then(function (txt) {
       var m = txt.match(/BUILD_STAMP = '([^']+)'/);
       if (m && m[1] && m[1] !== BUILD_STAMP) {
+        // نسخة أحدث على السيرفر: نعمل تحديث تلقائي مرة واحدة، وبعدها نعرض شريط لو لسه
+        var lastTry = 0;
+        try { lastTry = Number(sessionStorage.getItem('alfady.reloadAt') || 0); } catch (e) {}
+        if (!lastTry || (Date.now() - lastTry) > 60000) {
+          try { sessionStorage.setItem('alfady.reloadAt', String(Date.now())); } catch (e) {}
+          location.replace(location.pathname + '?v=' + Date.now());
+          return;
+        }
         var bar = document.createElement('div');
         bar.className = 'updatebar';
         bar.innerHTML = '<span>فيه نسخة أحدث من النظام (' + m[1] + ')</span>' +
