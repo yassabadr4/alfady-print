@@ -3396,6 +3396,9 @@ function syncStageIdx(l) {
   if (l.stageIdx < 0) l.stageIdx = 0;
   l.done = false;
 }
+function orderFinished(o) {
+  return !!(o && o.lines && o.lines.length && o.lines.every(function (l) { return l.done; }));
+}
 function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = lineOpenStages(l); return o.length ? o[0] : null; }
 function nextStageOf(l) { var o = lineOpenStages(l); return o.length > 1 ? o[1] : null; }
 function tickStage(l, key) {
@@ -3471,7 +3474,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2400';
+var BUILD_STAMP = 'v2026-12-27-2410';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3675,7 +3678,6 @@ function slipText(o) {
     return (i + 1) + '. ' + l.itemName + ' — ' + money(l.qty) + ' × ' + money(l.price) + ' = ' + money(num(l.qty) * num(l.price));
   }).join('\n');
   var ready = o.lines.length && o.lines.every(function (l) { return l.done; });
-  var finished = ready;   // الطلبية خلصت: مفيش استعجال ولا إيقاف ولا بلّغ جاهز
   return (db.settings.shop + ' — فرع ' + db.settings.branch + '\n' +
     (ready ? 'الشغل جاهز للاستلام ✅\n' : '') +
     'طلبية رقم: ' + o.no + '\nالتاريخ: ' + dmy(o.date) + '\nالعميل: ' + c.name + '\n\n' +
@@ -4293,6 +4295,7 @@ function viewNewOrder() {
 
 /* ------------------------------ تفاصيل الطلبية --------------------------- */
 function viewOrder(id) {
+  var finished = orderFinished(byId(db.orders, id));
   var o = byId(db.orders, id);
   currentFormCustomerId = o ? o.customerId : '';
   if (!o) return '<div class="card"><div class="card-body empty">الطلبية مش موجودة</div></div>';
