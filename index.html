@@ -637,6 +637,15 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .qmain .planline{display:block;margin-top:4px;font-size:12px;color:var(--muted);font-style:normal}
 .tickdone{font-size:11px;color:var(--ok);background:#eaf4ec;border-radius:999px;padding:1px 7px;margin-inline-start:6px}
 
+/* ---------------- حركة الطلبيات ---------------- */
+.movetbl{font-size:12px}
+.movetbl th,.movetbl td{padding:7px 6px;white-space:nowrap}
+.movetbl .tickcol{width:34px;text-align:center}
+.movetbl .tickcol.na{background:var(--line-2)}
+.movetbl .tk{display:inline-block;width:16px;height:16px;line-height:16px;border-radius:4px;background:var(--brand);color:#fff;font-size:11px;text-align:center}
+.movetbl .tk.empty{background:#fff;border:1px solid var(--line)}
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px}
+
 </style>
 </head>
 <body>
@@ -3510,7 +3519,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2430';
+var BUILD_STAMP = 'v2026-12-27-2440';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3824,6 +3833,7 @@ var NAV = [
   ['#/box/deliver', 'تسليم', 'deliver'],
   ['#/board', 'متابعة الشغل', 'board'],
   ['#/reports', 'التقارير', 'reports'],
+  ['#/movement', 'حركة الطلبيات', 'movement'],
   ['#/docs', 'المستندات', 'docs'],
   ['#/close', 'تقفيل اليوم', 'close'],
   ['#/workshop', 'شاشة الورشة', 'workshop'],
@@ -3956,6 +3966,7 @@ function render() {
     case 'workshop': body = viewWorkshop(); break;
     case 'box': body = viewBox(route.id); break;
     case 'docs': body = viewDocs(); break;
+    case 'movement': body = viewMovement(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
   }
@@ -4752,6 +4763,70 @@ function boxQueue(stage) {
     if (ra !== rb) return rb - ra;
     return hoursInStage(b) - hoursInStage(a);
   });
+}
+var moveFilter = { from: '', to: '', dept: 'all', item: 'all', page: 0 };
+var MOVE_PAGE = 13;
+function movementRows() {
+  var from = moveFilter.from ? new Date(moveFilter.from + 'T00:00:00').getTime() : null;
+  var to = moveFilter.to ? new Date(moveFilter.to + 'T23:59:59').getTime() : null;
+  return orderLines().filter(function (x) {
+    if (x.line.done || x.order.stopped) return false;
+    var t = x.order.createdAt || dateMs(x.order.date) || 0;
+    if (from && t < from) return false;
+    if (to && t > to) return false;
+    if (moveFilter.dept !== 'all' && String(x.line.departmentCode || '') !== moveFilter.dept) return false;
+    if (moveFilter.item !== 'all' && String(x.line.itemCode || '') !== moveFilter.item) return false;
+    return true;
+  }).sort(function (a, b) {
+    var ta = a.order.createdAt || dateMs(a.order.date) || 0, tb = b.order.createdAt || dateMs(b.order.date) || 0;
+    return tb - ta;
+  });
+}
+function viewMovement() {
+  if (!isManager()) return '<div class="card"><div class="card-body empty">حركة الطلبيات للمدير بس.</div></div>';
+  var rows = movementRows();
+  var pages = Math.max(1, Math.ceil(rows.length / MOVE_PAGE));
+  if (moveFilter.page >= pages) moveFilter.page = pages - 1;
+  var pageRows = rows.slice(moveFilter.page * MOVE_PAGE, moveFilter.page * MOVE_PAGE + MOVE_PAGE);
+  var depts = [];
+  db.departments.forEach(function (dp) { depts.push('<option value="' + esc(dp.code) + '"' + (moveFilter.dept === String(dp.code) ? ' selected' : '') + '>' + esc(dp.name) + '</option>'); });
+  var items = db.items.map(function (it) { return '<option value="' + esc(it.code) + '"' + (moveFilter.item === String(it.code) ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('');
+  var head = '<tr><th>الطلبية</th><th>تاريخ الدخول</th><th>الاسم</th><th>المصمم</th><th>الكمية</th><th>الصنف</th><th>رقم الصنف</th>' +
+    STAGES.map(function (st) { return '<th class="tickcol">' + esc(st.name) + '</th>'; }).join('') + '</tr>';
+  var body = pageRows.map(function (x) {
+    var l = x.line, o = x.order, c = cust(o.customerId);
+    var when = o.createdAt ? dmyhm(o.createdAt) : (o.date ? dmy(o.date) : '');
+    return '<tr>' +
+      '<td><a class="olink" href="#/order/' + o.id + '">' + o.no + '</a></td>' +
+      '<td class="mono">' + esc(when) + '</td>' +
+      '<td>' + esc(c.name) + '</td>' +
+      '<td>' + esc(l.designer || '—') + '</td>' +
+      '<td class="num">' + money(l.qty) + '</td>' +
+      '<td>' + esc(l.itemName) + '</td>' +
+      '<td class="num mono">' + esc(l.serial || '') + '</td>' +
+      STAGES.map(function (st) {
+        var inPlan = (l.plan || []).indexOf(st.key) >= 0;
+        if (!inPlan) return '<td class="tickcol na"></td>';
+        return '<td class="tickcol">' + (lineTicked(l, st.key) ? '<span class="tk">✓</span>' : '<span class="tk empty"></span>') + '</td>';
+      }).join('') +
+      '</tr>';
+  }).join('');
+  return '<div class="page-head"><div><h1>حركة الطلبيات</h1><div class="sub">' + rows.length + ' سطر غير منفذ · صفحة ' + (moveFilter.page + 1) + ' من ' + pages + '</div></div>' +
+      '<div class="grow"></div><button class="btn sm" data-act="move-export">Excel</button><button class="btn sm" data-act="move-print">طباعة</button></div>' +
+    '<div class="filters">' +
+      '<label class="fld" style="max-width:160px"><span>من</span><input type="date" id="mv-from" value="' + esc(moveFilter.from) + '" data-act="move-date"></label>' +
+      '<label class="fld" style="max-width:160px"><span>إلى</span><input type="date" id="mv-to" value="' + esc(moveFilter.to) + '" data-act="move-date"></label>' +
+      '<select class="sel" data-act="move-dept"><option value="all">كل الأقسام</option>' + depts + '</select>' +
+      '<select class="sel" data-act="move-item"><option value="all">كل الأصناف</option>' + items + '</select>' +
+      '<button class="btn sm" data-act="move-clear">مسح الفلاتر</button>' +
+    '</div>' +
+    '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl movetbl" id="move-tbl">' +
+    '<thead>' + head + '</thead><tbody>' + (body || '<tr><td colspan="' + (7 + STAGES.length) + '" class="empty">مفيش سطور في الفترة دي</td></tr>') + '</tbody></table></div>' +
+    '<div class="pager">' +
+      '<button class="btn sm" data-act="move-page" data-id="' + (moveFilter.page - 1) + '"' + (moveFilter.page <= 0 ? ' disabled' : '') + '>السابق</button>' +
+      '<span class="hint">' + (moveFilter.page + 1) + ' / ' + pages + '</span>' +
+      '<button class="btn sm" data-act="move-page" data-id="' + (moveFilter.page + 1) + '"' + (moveFilter.page >= pages - 1 ? ' disabled' : '') + '>التالي</button>' +
+    '</div></div></div>';
 }
 var docsFilter = { from: '', to: '' };
 function viewDocs() {
@@ -5600,6 +5675,19 @@ function handleAct(act, el, ev) {
     case 'pick-item': pickItem(id); break;
     case 'line-record': recordModal(id); break;
     case 'docs-clear': docsFilter = { from: '', to: '' }; render(); break;
+    case 'move-page': moveFilter.page = Math.max(0, num(id)); render(); break;
+    case 'move-clear': moveFilter = { from: '', to: '', dept: 'all', item: 'all', page: 0 }; render(); break;
+    case 'move-print': window.print(); break;
+    case 'move-export': {
+      var hdr = ['رقم الطلبية', 'تاريخ الدخول', 'الاسم', 'المصمم', 'الكمية', 'الصنف', 'رقم الصنف'].concat(STAGES.map(function (st) { return st.name; }));
+      var out = [hdr];
+      movementRows().forEach(function (x) {
+        var l = x.line, o = x.order, c = cust(o.customerId);
+        out.push([o.no, o.createdAt ? dmyhm(o.createdAt) : dmy(o.date), c.name, l.designer || '', l.qty, l.itemName, l.serial || ''].concat(
+          STAGES.map(function (st) { return (l.plan || []).indexOf(st.key) < 0 ? '' : (lineTicked(l, st.key) ? '✓' : ''); })));
+      });
+      exportCSV('حركة-الطلبيات', out); break;
+    }
     case 'docs-print': window.print(); break;
     case 'line-pass': {
       var hp = findLine(id); if (!hp) return;
@@ -6332,7 +6420,7 @@ document.addEventListener('click', function (ev) {
       ev.target.closest('input,select,textarea,label,button,a')) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
-       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date'].indexOf(act) >= 0) return;
+       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date', 'move-date'].indexOf(act) >= 0) return;
   if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href') !== '#') return;
   ev.preventDefault();
   handleAct(act, el, ev);
@@ -6375,6 +6463,13 @@ document.addEventListener('change', function (ev) {
     });
   }
   else if (act === 'stuck-hours') { db.settings.stuckHours[el.getAttribute('data-id')] = num(el.value); save(); toast('اتحفظ'); }
+  else if (act === 'move-dept') { moveFilter.dept = el.value; moveFilter.page = 0; render(); }
+  else if (act === 'move-item') { moveFilter.item = el.value; moveFilter.page = 0; render(); }
+  else if (act === 'move-date') {
+    moveFilter.from = (document.getElementById('mv-from') || {}).value || '';
+    moveFilter.to = (document.getElementById('mv-to') || {}).value || '';
+    moveFilter.page = 0; render();
+  }
   else if (act === 'docs-date') {
     docsFilter.from = (document.getElementById('docs-from') || {}).value || '';
     docsFilter.to = (document.getElementById('docs-to') || {}).value || '';
