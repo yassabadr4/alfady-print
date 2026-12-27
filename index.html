@@ -435,6 +435,25 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .lthumb{width:40px;height:40px;border-radius:9px;object-fit:cover;flex:0 0 auto;border:1px solid var(--line)}
 .qthumb{width:100%;max-width:220px;border-radius:12px;border:1px solid var(--line);margin-top:10px;display:block}
 
+/* ---------------- item combobox ---------------- */
+.combo{position:relative}
+.combo-list{
+  display:none;position:absolute;z-index:50;top:calc(100% + 4px);right:0;left:0;
+  background:#fff;border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 14px 34px rgba(22,26,29,.16);max-height:320px;overflow-y:auto;
+}
+.combo-row{
+  display:flex;align-items:center;gap:10px;width:100%;padding:11px 13px;background:#fff;
+  border:0;border-bottom:1px solid var(--line-2);text-align:right;font-family:inherit;
+  font-size:14.5px;cursor:pointer;min-height:50px;
+}
+.combo-row:last-child{border-bottom:0}
+.combo-row.sel,.combo-row:hover{background:var(--brand-soft)}
+.cr-code{min-width:34px;font-weight:700;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.cr-name{flex:1;font-weight:600}
+.cr-sym{color:var(--muted);font-size:12px;min-width:26px;text-align:center}
+.cr-price{font-weight:700;font-variant-numeric:tabular-nums;color:var(--brand);min-width:52px;text-align:left}
+
 </style>
 </head>
 <body>
@@ -3479,12 +3498,13 @@ function lineFormHTML() {
     '<div class="entry">' +
       '<div class="entry-grid">' +
         '<label class="fld wide"><span>الصنف</span>' +
-          '<input id="q-item" list="dl-items" placeholder="اكتب كود أو اسم الصنف" autocomplete="off" data-act="q-item"></label>' +
+          '<div class="combo"><input id="q-item" placeholder="اكتب كود أو اسم الصنف (مثال: DTF)" autocomplete="off" data-act="q-item">' +
+          '<div class="combo-list" id="q-item-list"></div></div></label>' +
         '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
         '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
         '<label class="fld"><span>نوع الشغل</span><select id="q-type">' + typeOptions(null) + '</select></label>' +
         '<label class="fld"><span>القسم</span><select id="q-dept">' + deptOptions('') + '</select></label>' +
-        '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="' + peekSerial() + '" readonly style="background:#f2efe9;color:#6b6560"></label>' +
+        '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="" placeholder="بيتحدد بعد الصنف" readonly style="background:#f2efe9;color:#6b6560"></label>' +
         '<label class="fld"><span>الرمز</span><input id="q-sym" readonly style="background:#f2efe9;color:#6b6560" placeholder="من الصنف"></label>' +
         '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
         '<label class="fld wide"><span>الوصف</span><input id="q-desc" placeholder="وصف الشغل"></label>' +
@@ -4189,6 +4209,66 @@ function autoPrice(force) {
   }
 }
 
+var itemPickIndex = -1;
+function itemScore(it, q) {
+  var code = String(it.code || '').toLowerCase();
+  var name = String(it.name || '').toLowerCase();
+  if (code === q) return 0;
+  if (name === q) return 1;
+  if (code.indexOf(q) === 0) return 2;
+  if (name.indexOf(q) === 0) return 3;
+  if (name.indexOf(q) >= 0) return 4;
+  if (code.indexOf(q) >= 0) return 5;
+  return 99;
+}
+function itemMatches(q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return [];
+  return db.items.map(function (it) { return { it: it, sc: itemScore(it, q) }; })
+    .filter(function (r) { return r.sc < 99; })
+    .sort(function (a, b) { return a.sc - b.sc || String(a.it.code).localeCompare(String(b.it.code)); })
+    .slice(0, 8).map(function (r) { return r.it; });
+}
+function renderItemList(q) {
+  var box = document.getElementById('q-item-list');
+  if (!box) return;
+  var list = itemMatches(q);
+  itemPickIndex = list.length ? 0 : -1;
+  box.innerHTML = list.map(function (it, i) {
+    return '<button type="button" class="combo-row' + (i === 0 ? ' sel' : '') + '" data-act="pick-item" data-id="' + it.id + '">' +
+      '<span class="cr-code">' + esc(it.code) + '</span>' +
+      '<span class="cr-name">' + esc(it.name) + '</span>' +
+      '<span class="cr-sym">' + esc(it.sym || '') + '</span>' +
+      '<span class="cr-price">' + (it.price == null ? '' : money(it.price)) + '</span>' +
+      '</button>';
+  }).join('');
+  box.style.display = list.length ? 'block' : 'none';
+}
+function hideItemList() {
+  var box = document.getElementById('q-item-list');
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  itemPickIndex = -1;
+}
+function pickItem(itemId) {
+  var it = itemById(itemId);
+  if (!it) return;
+  var inp = document.getElementById('q-item');
+  if (inp) inp.value = it.code + ' — ' + it.name;
+  var sy = document.getElementById('q-sym'); if (sy) sy.value = it.sym || '';
+  var se = document.getElementById('q-serial'); if (se) se.value = peekSerial();
+  var pr = document.getElementById('q-price');
+  if (pr) { pr.value = (it.price == null ? '' : it.price); pr.dataset.auto = '1'; }
+  var ty = document.getElementById('q-type');
+  if (ty) ty.value = (it.plan && it.plan.length) ? '' : (ty.value || '');
+  hideItemList();
+  var q = document.getElementById('q-qty'); if (q) q.focus();
+}
+function clearDerived() {
+  ['q-sym', 'q-price', 'q-serial'].forEach(function (id) {
+    var el = document.getElementById(id); if (el) el.value = '';
+  });
+}
+
 var pendingImage = null;
 function readImageFile(file, cb) {
   if (!file) return cb(null);
@@ -4317,6 +4397,7 @@ function handleAct(act, el, ev) {
       break;
     }
 
+    case 'pick-item': pickItem(id); break;
     case 'line-record': recordModal(id); break;
     case 'plan-edit': planModal(id); break;
 
@@ -4675,7 +4756,11 @@ document.addEventListener('input', function (ev) {
     el._t = setTimeout(function () { render(); var b = document.getElementById('board-q'); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, 400);
   }
   else if (act === 'q-item') {
-    var it = findItem(el.value);
+    renderItemList(el.value);
+    var exact = findItem(el.value);
+    if (exact) { var syx = document.getElementById('q-sym'); if (syx) syx.value = exact.sym || ''; }
+    else clearDerived();
+    var it = exact;
     var ty = document.getElementById('q-type');
     if (it && ty && it.jobTypeId) ty.value = it.jobTypeId;
     autoPrice(true);
@@ -4687,6 +4772,22 @@ document.addEventListener('input', function (ev) {
 });
 
 document.addEventListener('keydown', function (ev) {
+  var t0 = ev.target;
+  if (t0 && t0.id === 'q-item') {
+    var rows = document.querySelectorAll('#q-item-list .combo-row');
+    if (rows.length && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      ev.preventDefault();
+      itemPickIndex = Math.max(0, Math.min(rows.length - 1, itemPickIndex + (ev.key === 'ArrowDown' ? 1 : -1)));
+      rows.forEach(function (r, i) { r.classList.toggle('sel', i === itemPickIndex); });
+      return;
+    }
+    if (ev.key === 'Enter' && rows.length && itemPickIndex >= 0) {
+      ev.preventDefault();
+      pickItem(rows[itemPickIndex].getAttribute('data-id'));
+      return;
+    }
+    if (ev.key === 'Escape') { hideItemList(); return; }
+  }
   if (ev.key !== 'Enter') return;
   var t = ev.target;
   if (!t || !t.closest) return;
@@ -4698,6 +4799,14 @@ document.addEventListener('keydown', function (ev) {
   }
   var entry = t.closest('.entry');
   if (entry && t.tagName !== 'BUTTON') {
+    var itemEl = document.getElementById('q-item');
+    if (itemEl && itemEl.value && !findItem(itemEl.value)) {
+      ev.preventDefault();
+      renderItemList(itemEl.value);
+      var err = document.getElementById('q-err');
+      if (err) err.textContent = 'اختار الصنف من القايمة الأول';
+      return;
+    }
     ev.preventDefault();
     var btn = entry.querySelector('[data-act="draft-add-line"], [data-act="order-add-line"]');
     if (btn) btn.click();
