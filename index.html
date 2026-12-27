@@ -3253,12 +3253,12 @@ function loginHTML(err) {
       '<i>' + (setup ? 'أول مرة — اعمل حساب المدير' : 'تسجيل الدخول') + '</i></div></div>' +
     (setup
       ? '<div class="hint" style="margin-bottom:10px">مفيش حسابات على السيرفر لسه. اعمل حساب المدير (صاحب المحل): الاسم واسم المستخدم وكلمة سر. الحسابات بتتحفظ على السيرفر مش على الجهاز.</div>' +
-        '<label class="fld"><span>الاسم</span><input id="lg-name" autocomplete="off" placeholder="اسمك"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل"></label>' +
+        '<label class="fld"><span>الاسم</span><input id="lg-name" autocomplete="off" placeholder="اسمك" value="' + esc(authForm.name) + '"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username" value="' + esc(authForm.user) + '"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل" value="' + esc(authForm.pass) + '"></label>' +
         '<div class="login-pin"><button class="btn primary" data-act="setup-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتعمل الحساب…' : 'اعمل الحساب وادخل') + '</button></div>'
-      : '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••"></label>' +
+      : '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username" value="' + esc(authForm.user) + '"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••" value="' + esc(authForm.pass) + '"></label>' +
         '<div class="login-pin"><button class="btn primary" data-act="login-go"' + (busy ? ' disabled' : '') + '>' + (busy ? 'بيتم الدخول…' : 'دخول') + '</button></div>') +
     (err ? '<div class="err" style="margin-top:10px;background:#fdecea;border:1px solid #f5c2bd;border-radius:10px;padding:10px">' + esc(err) + '</div>' : '') +
     (setup
@@ -4565,6 +4565,13 @@ function setPinHTML() {
 var loginErr = '';
 var authBusy = false;
 var authShowSetup = false;
+var authForm = { name: '', user: '', pass: '' };
+function captureAuthForm() {
+  var n = document.getElementById('lg-name'), u = document.getElementById('lg-user'), p = document.getElementById('lg-pass');
+  if (n) authForm.name = n.value;
+  if (u) authForm.user = u.value;
+  if (p) authForm.pass = p.value;
+}
 var spErr = '';
 function readImageFile(file, cb) {
   if (!file) return cb(null);
@@ -4872,6 +4879,7 @@ function handleAct(act, el, ev) {
 
     case 'login-go': {
       if (authBusy) return;
+      captureAuthForm();
       var lu = val('lg-user').trim().toLowerCase(), lp = val('lg-pass');
       if (!lu || !lp) { loginErr = 'اكتب اسم المستخدم وكلمة السر'; render(); break; }
       authBusy = true; loginErr = ''; render();
@@ -4882,6 +4890,7 @@ function handleAct(act, el, ev) {
           render(); return;
         }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; loginErr = '';
+        authForm = { name: '', user: '', pass: '' };
         if (r.user.role === 'manager') db.settings.viewAs = 'all';
         if (!db.team.filter(function (u) { return u.name === r.user.name; }).length) {
           db.team.push({ id: r.user.id, name: r.user.name, role: r.user.role });
@@ -4892,10 +4901,11 @@ function handleAct(act, el, ev) {
       }).catch(function (e) { authBusy = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
-    case 'show-setup': authShowSetup = true; loginErr = ''; render(); break;
-    case 'show-login': authShowSetup = false; loginErr = ''; render(); break;
+    case 'show-setup': captureAuthForm(); authShowSetup = true; loginErr = ''; render(); break;
+    case 'show-login': captureAuthForm(); authShowSetup = false; loginErr = ''; render(); break;
     case 'setup-go': {
       if (authBusy) return;
+      captureAuthForm();
       var sn = val('lg-name').trim(), su = val('lg-user').trim().toLowerCase(), sp = val('lg-pass');
       if (!sn) { loginErr = 'اكتب اسمك'; render(); break; }
       if (!su) { loginErr = 'اكتب اسم مستخدم بالإنجليزي'; render(); break; }
@@ -4914,6 +4924,7 @@ function handleAct(act, el, ev) {
           render(); return;
         }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; auth.accounts = 1; loginErr = '';
+        authForm = { name: '', user: '', pass: '' }; authShowSetup = false;
         db.settings.viewAs = 'all';
         pushNow();
         go('#/home'); render(); toast('اتعمل حساب المدير');
