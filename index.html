@@ -2971,7 +2971,7 @@ var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
-var SYNC_URL = 'https://script.google.com/macros/s/AKfycbx_G2i-lg-wHHtUT3tQGAAp1xEn_Zke4Qtk2HGVJt1fl-6sJzfSl8oeYhfPqb8gvbdm/exec';
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycbyi8Bf2y3JeW64dH6re6-Wku-hIn9bV0-_KSraiN1PlOFNszOErnL0tQKzDApatgUXg/exec';
 var TOKEN_KEY = 'alfady.token';
 var auth = { token: '', user: null, accounts: -1 };
 function api(action, extra) {
@@ -3291,7 +3291,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1900';
+var BUILD_STAMP = 'v2026-12-27-1910';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4566,6 +4566,7 @@ function viewSettings() {
       '<div class="flex"><button class="btn primary" data-act="export-all-csv">تصدير كل حاجة Excel</button>' +
       '<button class="btn" data-act="backup-export">تنزيل نسخة كاملة (JSON)</button>' +
       '<button class="btn" data-act="backup-import">استرجاع من ملف</button>' +
+      '<button class="btn gold" data-act="restore-server">استرجاع آخر نسخة من السيرفر</button>' +
       '<input type="file" id="backup-file" accept="application/json" style="display:none"></div>' +
       '<div class="hint" style="margin-top:8px">' + (db.settings.lastBackup
         ? 'آخر نسخة: ' + dmyhm(db.settings.lastBackup)
@@ -5516,6 +5517,17 @@ function handleAct(act, el, ev) {
       break;
     }
     case 'backup-import': { var f = document.getElementById('backup-file'); if (f) f.click(); break; }
+    case 'restore-server': {
+      if (!isManager()) { toast('للمدير بس'); return; }
+      api('backup.get').then(function (r) {
+        if (!r || !r.ok || !r.db) { toast((r && r.error) || 'مفيش نسخة على السيرفر'); return; }
+        var n = (r.db.orders || []).length, cu = (r.db.customers || []).length;
+        if (!confirm('استرجاع نسخة السيرفر (' + dmyhm(new Date(r.at).getTime()) + ')\n' + n + ' طلبية و' + cu + ' عميل\nهيستبدل البيانات الحالية. نكمل؟')) return;
+        db = migrate(r.db); save(); render();
+        toast('اترجعت نسخة ' + dmyhm(new Date(r.at).getTime()));
+      }).catch(function () { toast('مش عارف أجيب النسخة'); });
+      break;
+    }
     case 'reset-all':
       if (!confirm('هترجع البيانات التجريبية وتمسح كل حاجة؟')) return;
       resetAll(); break;
