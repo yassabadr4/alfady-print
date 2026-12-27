@@ -3068,8 +3068,35 @@ function seed() {
   };
 }
 
+var ITEMS_VERSION = 3;
+function refreshItems(d) {
+  var master = seedItems();
+  var byCode = {};
+  (d.items || []).forEach(function (it) { byCode[String(it.code)] = it; });
+  var seen = {};
+  var merged = master.map(function (m) {
+    seen[String(m.code)] = true;
+    var cur = byCode[String(m.code)];
+    return {
+      id: (cur && cur.id) || m.id,
+      code: m.code,
+      name: m.name,
+      unit: (cur && cur.unit) || '',
+      price: m.price,
+      sym: m.sym,
+      plan: m.plan.slice(),
+      jobTypeId: (cur && cur.jobTypeId) || ''
+    };
+  });
+  (d.items || []).forEach(function (it) { if (!seen[String(it.code)]) merged.push(it); });
+  d.items = merged;
+}
 function migrate(d) {
   if (!d.settings) d.settings = {};
+  if (d.settings.itemsVersion !== ITEMS_VERSION) {
+    refreshItems(d);
+    d.settings.itemsVersion = ITEMS_VERSION;
+  }
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
@@ -4327,7 +4354,8 @@ function updatePriceBar() {
   var p = pr && pr.value !== '' ? num(pr.value) : null;
   var q = qt && qt.value !== '' ? num(qt.value) : null;
   var set = function (id, txt) { var e = document.getElementById(id); if (e) e.textContent = txt; };
-  set('pb-price', p == null ? '—' : money(p) + ' ج.م');
+  var waiting = chosenItemId && (p == null);
+  set('pb-price', waiting ? '…' : (p == null ? '—' : money(p) + ' ج.م'));
   set('pb-qty', q == null ? '—' : money(q));
   set('pb-total', (p == null || q == null) ? '—' : money(p * q) + ' ج.م');
   bar.classList.toggle('has', p != null);
