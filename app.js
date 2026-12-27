@@ -567,7 +567,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2470';
+var BUILD_STAMP = 'v2026-12-27-2480';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -715,13 +715,8 @@ function sendOut(who, text, link) {
 function notify(who, text, link) { return sendOut(who, text, link); }
 var STAGE_PERM = { receive: 'code', print: 'print', deliver: 'deliver' };
 function stageOwnerName(stage) {
-  var so = (db.settings.stageOwner && db.settings.stageOwner[stage]) || '';
-  if (so) return so;
-  var perm = STAGE_PERM[stage] || 'print';
-  var t = db.team.filter(function (u) { return rolesOf(u).indexOf(perm) >= 0; })[0];
-  if (t) return t.name;
-  var m = db.team.filter(function (u) { return rolesOf(u).indexOf('manager') >= 0; })[0];
-  return m ? m.name : '';
+  // بس اللي متحدد فعلاً للمرحلة — مفيش اسم افتراضي
+  return (db.settings.stageOwner && db.settings.stageOwner[stage]) || '';
 }
 function deliverOwner() { return stageOwnerName('deliver'); }
 function waPrompt(title, entries) {
@@ -1192,7 +1187,7 @@ function viewOrders() {
     var c = cust(o.customerId);
     var total = orderTotal(o);
     var rem = Math.max(0, total - num(o.deposit));
-    return '<a class="orow' + (o.rush ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
+    return '<a class="orow' + (o.rush && openN > 0 ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
       '<span class="orow-no">' + o.no + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
         '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) + '</i></span>' +
@@ -1431,10 +1426,11 @@ function viewOrder(id) {
       '<button class="btn" data-act="wa-slip" data-id="' + o.id + '">واتساب العميل</button>' +
       '<button class="btn" data-act="dep-edit" data-id="' + o.id + '">العربون</button>' +
       (finished ? '' :
-        '<button class="btn" data-act="order-rush" data-id="' + o.id + '">' + (o.rush ? 'شيل الاستعجال' : 'مستعجل') + '</button>' +
-        (ready ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">بلّغ إنه جاهز</button>' : '') +
-        '<button class="btn ' + (o.stopped ? 'gold' : 'danger') + '" data-act="order-stop" data-id="' + o.id + '">' +
-          (o.stopped ? 'تشغيل الطلبية' : 'وقف الطلبية') + '</button>') +
+        (o.stopped
+          ? '<button class="btn gold" data-act="order-stop" data-id="' + o.id + '">تشغيل الطلبية</button>'
+          : '<button class="btn" data-act="order-rush" data-id="' + o.id + '">' + (o.rush ? 'شيل الاستعجال' : 'مستعجل') + '</button>' +
+            (ready ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">بلّغ إنه جاهز</button>' : '') +
+            '<button class="btn danger" data-act="order-stop" data-id="' + o.id + '">وقف الطلبية</button>')) +
     '</div>' +
     (o.stopped ? '<div class="note red">الطلبية موقوفة — مش بتظهر في طابور المراحل.</div>' : '') +
     (docsOfOrder(o).length
@@ -1488,7 +1484,7 @@ function viewStages() {
   var counts = stageCounts();
   var rows = STAGES.map(function (s) {
     var n = counts[s.key] || 0;
-    var owner = db.settings.stageOwner[s.key] || stageOwnerName(s.key);
+    var owner = db.settings.stageOwner[s.key] || '';
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
       '<span class="srow-name">' + esc(s.name) + (owner ? '<i>' + esc(owner) + '</i>' : '') + '</span>' +
       '<span class="srow-n">' + n + '</span><span class="srow-go">›</span></a>';
@@ -2251,7 +2247,7 @@ function viewTeam() {
 
 function viewSettings() {
   var stageRows = STAGES.map(function (s) {
-    var owner = db.settings.stageOwner[s.key] || stageOwnerName(s.key);
+    var owner = db.settings.stageOwner[s.key] || '';
     return '<div class="srow"><span class="srow-name">' + esc(s.name) + '</span>' +
       '<input class="num-in" type="number" min="1" value="' + stuckHours(s.key) + '" data-act="stuck-hours" data-id="' + s.key + '" title="حد التأخير بالساعات">' +
       '<select class="sel" data-act="stage-owner" data-id="' + s.key + '"><option value="">— مسؤول —</option>' +
