@@ -550,6 +550,11 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .fold[open]>summary::after{content:"▴"}
 .fold[open]>summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
 .olink{color:#1f6b4d;text-decoration:none;border-bottom:1px dashed #bcd0c4}
+.waprompt{display:flex;flex-direction:column;gap:10px}
+.waprompt-row{display:flex;flex-direction:column;gap:8px;background:#faf8f4;border:1px solid #e6e0d5;border-radius:12px;padding:12px}
+.waprompt-row b{display:block;font-size:15px}
+.waprompt-row i{display:block;font-size:12.5px;color:#8a8279;font-style:normal;margin-top:2px}
+.waprompt-row .btn{justify-content:center}
 
 </style>
 </head>
@@ -3258,7 +3263,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1758';
+var BUILD_STAMP = 'v2026-12-27-1805';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3362,6 +3367,18 @@ function sendOut(who, text, link) {
   return rec;
 }
 function notify(who, text, link) { return sendOut(who, text, link); }
+function waPrompt(title, entries) {
+  entries = (entries || []).filter(function (e) { return e && e.name; });
+  if (!entries.length) return;
+  var rows = entries.map(function (e) {
+    var phone = e.phone || teamPhone(e.name);
+    var btn = phone
+      ? '<a class="btn primary" href="' + waSendLink(phone, e.text) + '" target="_blank" rel="noopener">واتساب لـ ' + esc(e.name) + '</a>'
+      : '<span class="hint">مفيش موبايل لـ ' + esc(e.name) + ' — ضيفه من الحسابات</span>';
+    return '<div class="waprompt-row"><div><b>' + esc(e.name) + '</b><i>' + esc(e.text) + '</i></div>' + btn + '</div>';
+  }).join('');
+  openModal(title, '<div class="waprompt">' + rows + '</div>', '<button class="btn" data-act="modal-close">تمام</button>');
+}
 function unreadCount() {
   var n = 0;
   db.notifications.forEach(function (x) { if (x.to === userName() && !x.read) n++; });
@@ -4001,6 +4018,19 @@ function stuckRows() {
     .sort(function (a, b) { return (b.hrs - b.limit) - (a.hrs - a.limit); });
 }
 
+function holdersDump() {
+  var out = {};
+  orderLines().forEach(function (x) {
+    if (x.line.done || x.order.stopped) return;
+    var st = currentStage(x.line);
+    var who = db.settings.stageOwner[st] || x.line.designer || 'مش متحدد';
+    if (!out[who]) out[who] = { n: 0, oldest: 0, stages: {} };
+    out[who].n++;
+    out[who].stages[st] = (out[who].stages[st] || 0) + 1;
+    out[who].oldest = Math.max(out[who].oldest, hoursInStage(x));
+  });
+  return out;
+}
 function viewReports() {
   var stuck = stuckRows();
   var stuckHTML = stuck.slice(0, 12).map(function (r) {
@@ -4060,8 +4090,32 @@ function viewReports() {
       '<span class="orow-side"><span class="badge gray">طابور</span></span></a>';
   }).join('');
 
+  var today = todayISO();
+  var todayOrders = db.orders.filter(function (o) { return o.date === today; });
+  var takings = todayOrders.reduce(function (n, o) { return n + num(o.deposit); }, 0);
+  var todayValue = todayOrders.reduce(function (n, o) { return n + orderTotal(o); }, 0);
+  var holders = holdersDump();
+  var holderRows = Object.keys(holders).map(function (k) { return { name: k, h: holders[k] }; })
+    .sort(function (a, b) { return b.h.n - a.h.n; }).slice(0, 10).map(function (r) {
+      var st = Object.keys(r.h.stages).map(function (k) { return stageName(k) + ' ' + r.h.stages[k]; }).join(' · ');
+      var age = r.h.oldest >= 24 ? Math.floor(r.h.oldest / 24) + ' يوم' : Math.round(r.h.oldest) + ' ساعة';
+      return '<a class="orow" href="#/board">' +
+        '<span class="orow-no">' + r.h.n + '</span>' +
+        '<span class="orow-main"><b>' + esc(r.name) + '</b><i>' + esc(st) + '</i></span>' +
+        '<span class="orow-side"><span class="badge ' + (r.h.oldest > 48 ? 'red' : 'gray') + '">أقدم شغل ' + age + '</span></span></a>';
+    }).join('');
+
   return '' +
-    '<div class="page-head"><div><h1>التقارير</h1><div class="sub">اضغط تصدير لأي تقرير ينزل Excel</div></div></div>' +
+    '<div class="page-head"><div><h1>التقارير</h1><div class="sub">اضغط تصدير لأي تقرير ينزل Excel</div></div>' +
+      '<div class="grow"></div><button class="btn sm" data-act="export-dashboard">تصدير لوحة المدير</button></div>' +
+    '<div class="money-strip">' +
+      '<div><b>' + money(takings) + '</b><span>تحصيل النهاردة (عربون)</span></div>' +
+      '<div><b>' + money(todayValue) + '</b><span>قيمة طلبيات النهاردة</span></div>' +
+      '<div><b>' + todayOrders.length + '</b><span>عدد الطلبيات</span></div>' +
+      '<div><b>' + stuck.length + '</b><span>سطر متأخر</span></div>' +
+    '</div>' +
+    '<div class="sec"><h2>مين ماسك الشغل</h2><span class="sec-sub">السطور المفتوحة لكل واحد وأقدم شغل عنده</span></div>' +
+    '<div class="olist">' + (holderRows || '<div class="empty">مفيش شغل مفتوح</div>') + '</div>' +
 
     '<div class="sec"><h2>شغل متأخر</h2><span class="sec-sub">' + stuck.length + ' سطر عدّى الحد المسموح</span>' +
       '<a class="sec-link" href="#" data-act="export-stuck">تصدير</a></div>' +
@@ -4606,6 +4660,7 @@ function clearDerived() {
 
 var pendingImage = null;
 var modalImage = null;
+var nextStageWa = null;
 var loginSel = '';
 var setPinFor = '';
 function setPinHTML() {
@@ -4732,6 +4787,10 @@ function handleAct(act, el, ev) {
       draft = newDraft(); saveDraft();
       go('#/order/' + o.id);
       toast('اتحفظت طلبية ' + o.no);
+      waPrompt('اتحفظت طلبية ' + o.no + ' — بلّغ اللي متسجل عليهم',
+        o.lines.map(function (l) {
+          return l.designer ? { name: l.designer, text: 'تم تسجيل أوردر: ' + l.itemName + ' — طلبية ' + o.no } : null;
+        }));
       break;
     }
 
@@ -4802,12 +4861,16 @@ function handleAct(act, el, ev) {
           var byRole = db.team.filter(function (u) { return u.role === 'print'; })[0];
           ownerOfStage = byRole ? byRole.name : '';
         }
-        if (ownerOfStage) notify(ownerOfStage, 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
+        if (ownerOfStage) {
+          notify(ownerOfStage, 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
+          nextStageWa = { name: ownerOfStage, text: 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no };
+        }
       }
       if (l.done || l.plan[l.stageIdx] === 'deliver') {
         notify('يسى البدري', 'جاهز للتسليم: ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
       }
       save(); closeModal(); render(); toast(moved);
+      if (nextStageWa) { waPrompt('السطر راح على المرحلة اللي بعدها — بلّغ المسؤول', [nextStageWa]); nextStageWa = null; }
       break;
     }
 
@@ -4914,6 +4977,16 @@ function handleAct(act, el, ev) {
     case 'cust-price-del': {
       var cpd = byId(db.customers, id); if (!cpd || !cpd.prices) return;
       cpd.prices.splice(sub, 1); cpd.updatedAt = Date.now(); save(); editCustomerModal(id);
+      break;
+    }
+    case 'export-dashboard': {
+      var rows = [['الشخص', 'سطور مفتوحة', 'أقدم شغل (ساعة)', 'المراحل']];
+      var hd = holdersDump();
+      Object.keys(hd).forEach(function (k) {
+        var h = hd[k];
+        rows.push([k, h.n, Math.round(h.oldest), Object.keys(h.stages).map(function (st) { return stageName(st) + ':' + h.stages[st]; }).join(' ')]);
+      });
+      exportCSV('dashboard', rows);
       break;
     }
     case 'sync-now': pullNow(function () { toast('تم التحديث من السيرفر'); }); break;
