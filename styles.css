@@ -670,3 +670,10 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .ocard-ph{color:var(--ink-2);direction:ltr;unicode-bidi:embed}
 .orow-no .mz{display:block;font-size:10px;font-style:normal;color:var(--ink-3);font-weight:400;direction:ltr}
 .pitcode{display:block;font-size:9px;color:#6b6560;margin-top:1px}
+
+/* ------------------------- كشف حساب العميل ------------------------- */
+.clink{color:var(--ink);text-decoration:none;border-bottom:1px dotted var(--ink-3)}
+.badge.sm{font-size:10px;padding:1px 6px;margin-inline-start:4px;vertical-align:middle}
+.cstmt-head{display:flex;flex-direction:column;gap:2px;margin:10px 0 12px;padding-bottom:8px;border-bottom:1px solid #e6e1d8}
+.cstmt-head b{font-size:15px}
+.cstmt-head span{font-size:12px;color:#6b6560}

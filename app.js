@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2630';
+var BUILD_STAMP = 'v2026-12-27-2640';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1058,6 +1058,8 @@ function render() {
     case 'search': body = viewSearch(route.id); break;
     case 'types': body = viewTypes(); break;
     case 'customers': body = viewCustomers(); break;
+    case 'customer': body = viewCustomer(route.id); break;
+    case 'custprint': body = viewCustPrint(route.id); break;
     case 'items': body = viewItems(); break;
     case 'team': body = viewTeam(); break;
     case 'settings': body = viewSettings(); break;
@@ -1076,7 +1078,7 @@ function render() {
     loadStatus(route.id, route.sub);
     return;
   }
-  if (auth.user && !isManager() && ['customers', 'items', 'types', 'team', 'settings'].indexOf(route.name) >= 0) {
+  if (auth.user && !isManager() && ['customers', 'customer', 'custprint', 'items', 'types', 'team', 'settings'].indexOf(route.name) >= 0) {
     document.getElementById('app').innerHTML = navHTML() + '<main class="page"><div class="card"><div class="card-body empty">الشاشة دي للمدير بس.</div></div></main>';
     return;
   }
@@ -1305,7 +1307,7 @@ function viewOrders() {
     var rem = Math.max(0, total - num(o.deposit));
     return '<a class="orow' + (o.rush && openN > 0 ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
       '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
-      '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
+      '<span class="orow-main"><b>' + esc(c.name) + (o.rush ? ' <span class="badge red sm">مستعجل</span>' : '') + '</b>' +
         '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) +
           ((c.mobile || c.phone) ? ' · <span class="ocard-ph">' + esc(c.mobile || c.phone) + '</span>' : '') + '</i></span>' +
       '<span class="orow-side">' + orderState(o) +
@@ -1561,7 +1563,9 @@ function viewOrder(id) {
 
   return '' +
     '<div class="page-head"><div><h1>طلبية ' + o.no + '</h1>' +
-      '<div class="sub">' + (o.date ? dmy(o.date) + ' · ' : '') + (o.customerId ? esc(c.name) + (c.code ? ' · كود ' + esc(c.code) : '') + (c.phone ? ' · ' + esc(c.phone) : '') + (c.mobile ? ' · موبيل ' + esc(c.mobile) : '') : '<span class="badge gold">مستورد — بدون عميل</span>') + '</div></div>' +
+      '<div class="sub">' + (o.date ? dmy(o.date) + ' · ' : '') + (o.customerId
+        ? '<a class="clink" href="#/customer/' + c.id + '">' + esc(c.name) + '</a>' + (c.code ? ' · كود ' + esc(c.code) : '') + (c.phone ? ' · ' + esc(c.phone) : '') + (c.mobile ? ' · موبيل ' + esc(c.mobile) : '')
+        : '<span class="badge gold">مستورد — بدون عميل</span>') + '</div></div>' +
       '<div class="grow"></div>' + orderState(o) + '</div>' +
     '<div class="actionbar">' +
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
@@ -2225,7 +2229,7 @@ function viewCustomers() {
   var list = custRows();
   var rows = list.slice(0, CUST_SHOW).map(function (r) {
     var c = r.c;
-    return '<a class="orow" href="#" data-act="cust-edit" data-id="' + c.id + '">' +
+    return '<a class="orow" href="#/customer/' + c.id + '">' +
       '<span class="orow-no">' + esc(String(c.code || '').replace('C-', '')) + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b><i>كود ' + esc(String(c.code || '').replace('C-', '')) + ' · ' + esc(c.phone || 'بدون رقم') +
         (c.mobile ? ' · موبيل ' + esc(c.mobile) : '') + (c.note ? ' · ' + esc(c.note) : '') + '</i></span>' +
@@ -2249,6 +2253,105 @@ function viewCustomers() {
       '</div><div class="entry-foot"><button class="btn primary" data-act="cust-new">إضافة</button>' +
       '<span class="err" id="nc-err"></span></div>' +
     '</div></div>';
+}
+
+/* --------------------------- كشف حساب العميل --------------------------- */
+function customerStatement(id) {
+  var c = byId(db.customers, id);
+  if (!c) return null;
+  var os = db.orders.filter(function (o) { return o.customerId === c.id; })
+    .sort(function (a, b) { return b.no - a.no; });
+  var total = 0, dep = 0, openLines = 0, openOrders = 0;
+  os.forEach(function (o) {
+    total += orderTotal(o); dep += num(o.deposit);
+    var op = o.lines.filter(function (l) { return !l.done; }).length;
+    openLines += op;
+    if (op > 0) openOrders++;
+  });
+  return {
+    c: c, orders: os, total: total, deposit: dep,
+    remaining: Math.max(0, total - dep), openLines: openLines, openOrders: openOrders
+  };
+}
+function viewCustomer(id) {
+  var st = customerStatement(id);
+  if (!st) return '<div class="card"><div class="card-body empty">العميل مش موجود</div></div>';
+  var c = st.c;
+  var rows = st.orders.slice(0, 120).map(function (o) {
+    var op = o.lines.filter(function (l) { return !l.done; }).length;
+    var tot = orderTotal(o), dp = num(o.deposit);
+    return '<a class="orow" href="#/order/' + o.id + '">' +
+      '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
+      '<span class="orow-main"><b>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر</b>' +
+        '<i>' + (o.lines.slice(0, 2).map(function (l) { return esc(l.itemName); }).join('، ') || '—') +
+        (o.lines.length > 2 ? ' …' : '') + '</i></span>' +
+      '<span class="orow-side">' + orderState(o) +
+        '<i class="' + (tot - dp > 0 ? 'rem' : 'paid') + '">' + (tot - dp > 0 ? 'باقي ' + money(tot - dp) : 'مدفوع') + '</i>' +
+        (op ? '<i class="rem">' + op + ' سطر شغّال</i>' : '') + '</span></a>';
+  }).join('');
+  return '' +
+    '<div class="page-head"><div><h1>' + esc(c.name) + '</h1>' +
+      '<div class="sub">كود ' + esc(String(c.code || '').replace('C-', '')) +
+        (c.phone ? ' · ت ' + esc(c.phone) : '') + (c.mobile ? ' · موبيل ' + esc(c.mobile) : '') +
+        (c.note ? ' · ' + esc(c.note) : '') + '</div></div>' +
+      '<div class="grow"></div>' + (st.openLines ? '<span class="badge teal">' + st.openLines + ' سطر شغّال</span>' : '<span class="badge green">مفيش شغل مفتوح</span>') + '</div>' +
+    '<div class="actionbar">' +
+      '<a class="btn" href="#/custprint/' + c.id + '">كشف الحساب</a>' +
+      '<button class="btn" data-act="cust-new-order" data-id="' + c.id + '">طلبية جديدة للعميل</button>' +
+      '<button class="btn" data-act="cust-edit" data-id="' + c.id + '">تعديل بياناته</button>' +
+      (c.mobile || c.phone ? '<a class="btn" href="' + waLinkPhone(c.mobile || c.phone) + '" target="_blank">واتساب</a>' : '') +
+    '</div>' +
+    '<div class="money-strip">' +
+      '<div><b>' + st.orders.length + '</b><span>طلبية</span></div>' +
+      '<div><b>' + money(st.total) + '</b><span>الإجمالي</span></div>' +
+      '<div><b>' + money(st.deposit) + '</b><span>المدفوع</span></div>' +
+      '<div><b>' + money(st.remaining) + '</b><span>الباقي</span></div>' +
+    '</div>' +
+    '<div class="sec"><h2>طلباته</h2><span class="sec-sub">' + st.orders.length + ' طلبية — الأحدث الأول</span></div>' +
+    '<div class="olist">' + (rows || '<div class="empty">مفيش طلبات على العميل ده</div>') + '</div>' +
+    (st.orders.length > 120 ? '<div class="hint">بيتعرض 120 من ' + st.orders.length + ' — الكشف المطبوع فيه الكل.</div>' : '');
+}
+function viewCustPrint(id) {
+  var st = customerStatement(id);
+  if (!st) return '<div class="card"><div class="card-body empty">العميل مش موجود</div></div>';
+  var c = st.c;
+  var rows = st.orders.map(function (o) {
+    var tot = orderTotal(o), dp = num(o.deposit);
+    return '<tr>' +
+      '<td class="mono">' + o.no + '</td>' +
+      '<td class="mono">' + dmy(o.date) + '</td>' +
+      '<td class="num">' + o.lines.length + '</td>' +
+      '<td class="num">' + money(tot) + '</td>' +
+      '<td class="num">' + money(dp) + '</td>' +
+      '<td class="num"><b>' + money(Math.max(0, tot - dp)) + '</b></td>' +
+      '<td>' + (o.lines.every(function (l) { return l.done; }) ? 'خلصت' : (o.stopped ? 'موقوفة' : 'شغّالة')) + '</td>' +
+      '</tr>';
+  }).join('');
+  return '<div class="no-print"><div class="print-toolbar">' +
+      '<a class="btn" href="#/customer/' + c.id + '">رجوع</a>' +
+      '<button class="btn primary" data-act="do-print">طباعة كشف الحساب</button>' +
+      '<span class="hint">كشف حساب — ' + esc(c.name) + '</span>' +
+    '</div></div>' +
+    '<div class="docsheet">' +
+      '<div class="dochead"><div><b>' + esc(db.settings.shop) + '</b><span>فرع ' + esc(db.settings.branch) + (db.settings.phone ? ' · ت: ' + esc(db.settings.phone) : '') + '</span></div>' +
+        '<div class="docno"><b>كشف حساب</b><span>' + dmy(todayISO()) + '</span></div></div>' +
+      '<div class="cstmt-head"><b>' + esc(c.name) + '</b>' +
+        '<span>كود ' + esc(String(c.code || '').replace('C-', '')) +
+        (c.phone ? ' · ت ' + esc(c.phone) : '') + (c.mobile ? ' · موبيل ' + esc(c.mobile) : '') + '</span></div>' +
+      '<table class="tbl doctbl"><thead><tr>' +
+        '<th>الطلبية</th><th>التاريخ</th><th>سطور</th><th>الإجمالي</th><th>المدفوع</th><th>الباقي</th><th>الحالة</th>' +
+      '</tr></thead><tbody>' + (rows || '<tr><td colspan="7" class="empty">مفيش طلبات</td></tr>') + '</tbody></table>' +
+      '<div class="ptot"><div>عدد الطلبات: <b>' + st.orders.length + '</b></div>' +
+        '<div>الإجمالي: <b>' + money(st.total) + '</b></div>' +
+        '<div>المدفوع: ' + money(st.deposit) + '</div>' +
+        '<div>الباقي: <b>' + money(st.remaining) + '</b></div></div>' +
+      '<div class="docsign"><span>توقيع العميل</span><span>توقيع المسؤول</span></div>' +
+    '</div>';
+}
+function waLinkPhone(phone) {
+  var d = String(phone || '').replace(/[^0-9]/g, '');
+  if (d.indexOf('0') === 0) d = '2' + d;
+  return 'https://wa.me/' + d;
 }
 
 function viewItems() {
@@ -3378,6 +3481,16 @@ function handleAct(act, el, ev) {
       save(); render(); toast('اتضاف العميل'); break;
     }
     case 'cust-edit': editCustomerModal(id); break;
+    case 'cust-new-order': {
+      var cn = byId(db.customers, id); if (!cn) return;
+      loadDraft();
+      draft.customerText = (cn.code ? cn.code + ' — ' : '') + cn.name;
+      currentFormCustomerId = cn.id;
+      saveDraft();
+      go('#/new');
+      toast('طلبية جديدة لـ ' + cn.name);
+      break;
+    }
     case 'cust-price-add': {
       var cpa = byId(db.customers, id); if (!cpa) return;
       var code = val('cp-item'), pr = num(val('cp-price')), mq = num(val('cp-qty')) || 1;
