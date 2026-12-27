@@ -622,6 +622,19 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .qthumb.big{max-height:220px;width:auto}
 .srow.boxrow .srow-name{font-weight:700}
 
+/* ---------------- أرقام الواتساب ---------------- */
+.phone-list{display:flex;flex-direction:column;gap:6px;max-height:460px;overflow:auto}
+.prow{display:flex;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid var(--line-2)}
+.prow:last-child{border-bottom:0}
+.prow-name{flex:1;display:flex;flex-direction:column;min-width:0}
+.prow-name b{font-size:14px}
+.prow-name i{font-size:11.5px;color:var(--muted);font-style:normal}
+.prow-in{width:150px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:14px;background:#fff;text-align:left}
+.prow-in:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.prow-ok{color:var(--ok);font-weight:700;width:18px;text-align:center}
+.prow-no{color:var(--muted);font-size:11.5px;width:34px;text-align:center}
+@media (max-width:520px){.prow-in{width:126px}}
+
 </style>
 </head>
 <body>
@@ -3375,7 +3388,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2200';
+var BUILD_STAMP = 'v2026-12-27-2240';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4794,6 +4807,7 @@ function loadAccounts(then) {
     if (then) then();
   }).catch(function () { if (seq === acctSeq) { acctList = []; if (then) then(); } });
 }
+function phoneFilled() { return db.team.filter(function (u) { return u.phone; }).length; }
 function viewTeam() {
   if (!isManager()) return '<div class="card"><div class="card-body empty">الحسابات بتتظبط من المدير بس</div></div>';
   if (acctList === null) { loadAccounts(function () { render(); }); }
@@ -4813,12 +4827,24 @@ function viewTeam() {
   return dataTabsHTML() +
     '<div class="page-head"><div><h1>الحسابات</h1><div class="sub">كل واحد باسم مستخدم وكلمة سر — بتتحفظ على السيرفر</div></div></div>' +
     '<div class="olist">' + (rows || '<div class="empty">مفيش حسابات غير حسابك</div>') + '</div>' +
+    '<div class="sec"><h2>أرقام الواتساب</h2><span class="sec-sub">' + phoneFilled() + ' من ' + db.team.length + ' عندهم رقم — اكتبهم مرة واحدة واحفظ</span></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="phone-list">' + db.team.map(function (u) {
+        return '<div class="prow"><span class="prow-name"><b>' + esc(u.name) + '</b>' +
+            (rolesOf(u).length ? '<i>' + esc(rolesOf(u).map(roleLabel).join(' + ')) + '</i>' : '') + '</span>' +
+          '<input class="prow-in" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx" value="' + esc(u.phone || '') + '" data-phone-for="' + esc(u.name) + '">' +
+          (u.phone ? '<span class="prow-ok">✓</span>' : '<span class="prow-no">مفيش</span>') + '</div>';
+      }).join('') + '</div>' +
+      '<div class="entry-foot"><button class="btn primary" data-act="team-phones-save">حفظ الأرقام</button>' +
+        '<span class="hint">اللي تسيبه فاضي بيفضل من غير رقم.</span></div>' +
+    '</div></div>' +
     '<div class="sec"><h2>إضافة حساب</h2></div>' +
     '<div class="card"><div class="card-body"><div class="entry-grid">' +
       '<label class="fld"><span>الاسم</span><input id="ntm-name" placeholder="اسم الشخص"></label>' +
       '<label class="fld"><span>اسم المستخدم</span><input id="ntm-user" dir="ltr" placeholder="username" autocomplete="off"></label>' +
       '<label class="fld"><span>كلمة السر</span><input id="ntm-pass" dir="ltr" placeholder="٦ حروف على الأقل" autocomplete="new-password"></label>' +
-      '<label class="fld"><span>رقم الموبايل (لتنبيه واتساب)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+      '<label class="fld wide"><span>رقم الواتساب (التنبيهات والرسايل بتوصل عليه)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
+      '<div class="hint wide" style="margin:-6px 0 4px">مش إجباري، بس من غيره مفيش واتساب بيوصله — تقدر تكمّله بعدين من «أرقام الواتساب» تحت.</div>' +
       '<label class="fld wide"><span>الأدوار (يقدر ياخد أكتر من دور)</span>' +
         '<span class="rolechk">' +
           '<label><input type="checkbox" id="ntm-r-designer" checked> مصمم</label>' +
@@ -5822,6 +5848,20 @@ function handleAct(act, el, ev) {
       tm2.roles = picked;
       tm2.role = (picked.indexOf('manager') >= 0 ? 'manager' : picked[0]);
       save(); closeModal(); acctList = null; render(); toast('اتحفظت الأدوار');
+      break;
+    }
+    case 'team-phones-save': {
+      if (!isManager()) { toast('المدير بس'); return; }
+      var filled = 0;
+      [].forEach.call(document.querySelectorAll('[data-phone-for]'), function (inp) {
+        var nm = inp.getAttribute('data-phone-for');
+        var v = (inp.value || '').trim();
+        var rec = db.team.filter(function (x) { return x.name === nm; })[0];
+        if (!rec) { rec = { id: uid('u-'), name: nm, role: 'designer' }; db.team.push(rec); }
+        rec.phone = v;
+        if (v) filled++;
+      });
+      save(); render(); toast('اتحفظت أرقام ' + filled + ' واحد');
       break;
     }
     case 'team-del': {
