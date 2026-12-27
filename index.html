@@ -2921,7 +2921,10 @@ var ITEM_SEED = [
 
 var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
-var DEFAULT_SYNC = { url: 'https://script.google.com/macros/s/AKfycbzQUaJPoq3GigyrezYPvwUHqxuFRHnYCHdC2oT9zvagPDyO61__aFrkIkiNqSdl_PM/exec', key: 'alfady-7f3c9b21e5d84a06' };
+// paused on purpose until Yassa decides how the shop data is protected.
+// to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycbzQUaJPoq3GigyrezYPvwUHqxuFRHnYCHdC2oT9zvagPDyO61__aFrkIkiNqSdl_PM/exec';
+var DEFAULT_SYNC = { url: '', key: 'alfady-7f3c9b21e5d84a06' };
 var DRAFT_KEY = 'alfady.draft.v3';
 
 /* ------------------------------ أدوات ----------------------------------- */
@@ -3143,6 +3146,7 @@ function migrate(d) {
   if (!d.settings.nextItemSerial) d.settings.nextItemSerial = 25420;
   (d.team || []).forEach(function (u) {
     if (!u.pin) u.pin = (u.role === 'manager' ? '1234' : '1111');
+    if (u.pinSet === undefined) u.pinSet = false;
     if (u.role === 'operator') u.role = 'print';
     if (['manager', 'designer', 'print'].indexOf(u.role) < 0) u.role = 'designer';
   });
@@ -3235,6 +3239,7 @@ function loginHTML(err) {
     (chosen ? '<div class="login-pin"><label class="fld"><span>الرقم السري بتاع ' + esc(chosen.name) + '</span>' +
       '<input id="login-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••"></label>' +
       '<button class="btn primary" data-act="login-go">دخول</button>' +
+      '<button class="btn" data-act="login-changepin">نسيت الرقم أو عايز تغيّره</button>' +
       (err ? '<div class="err">' + esc(err) + '</div>' : '') + '</div>' : '') +
     '</div>';
 }
@@ -3522,6 +3527,10 @@ function render() {
   }
   if (!currentAccount()) {
     document.getElementById('app').innerHTML = loginHTML(loginErr);
+    return;
+  }
+  if (setPinFor && currentAccount().id === setPinFor) {
+    document.getElementById('app').innerHTML = setPinHTML();
     return;
   }
   var printOnly = route.name === 'print';
@@ -4507,7 +4516,23 @@ function clearDerived() {
 var pendingImage = null;
 var modalImage = null;
 var loginSel = '';
+var setPinFor = '';
+function setPinHTML() {
+  var a = currentAccount();
+  return '<div class="login"><div class="login-head"><span class="brand-mark">ف</span>' +
+    '<div><b>أهلاً ' + esc(a ? a.name : '') + '</b><i>اختار رقم سري خاص بك</i></div></div>' +
+    '<div class="hint" style="margin-bottom:12px">الرقم اللي هتختاره هو اللي هتدخل بيه من هنا ورايح. ميقدرش حد تاني يشوفه.</div>' +
+    '<label class="fld"><span>الرقم السري الجديد (٤ أرقام أو أكتر)</span>' +
+      '<input id="sp-new" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••"></label>' +
+    '<label class="fld" style="margin-top:10px"><span>تأكيد الرقم</span>' +
+      '<input id="sp-again" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••"></label>' +
+    (spErr ? '<div class="err" style="margin-top:8px">' + esc(spErr) + '</div>' : '') +
+    '<div class="login-pin"><button class="btn primary" data-act="setpin-save">حفظ وادخل</button>' +
+    (a && a.role === 'manager' ? '<button class="btn" data-act="setpin-skip">بعدين</button>' : '') +
+    '</div></div>';
+}
 var loginErr = '';
+var spErr = '';
 function readImageFile(file, cb) {
   if (!file) return cb(null);
   var fr = new FileReader();
@@ -4830,7 +4855,41 @@ function handleAct(act, el, ev) {
       db.settings.currentUser = acct.name;
       if (acct.role === 'manager') db.settings.viewAs = 'all';
       loginSel = ''; loginErr = '';
+      if (!acct.pinSet) { setPinFor = acct.id; save(); render(); break; }
       save(); go('#/home'); toast('أهلاً ' + acct.name); break;
+    }
+    case 'setpin-save': {
+      var acc = currentAccount(); if (!acc) return;
+      var n1 = val('sp-new').trim(), n2 = val('sp-again').trim();
+      if (!/^\d{4,8}$/.test(n1)) { spErr = 'اكتب ٤ أرقام على الأقل'; render(); break; }
+      if (n1 !== n2) { spErr = 'الرقمين مش زي بعض'; render(); break; }
+      acc.pin = n1; acc.pinSet = true; setPinFor = ''; spErr = '';
+      save(); go('#/home'); toast('الرقم السري بتاعك اتظبط'); break;
+    }
+    case 'setpin-skip': {
+      var acc2 = currentAccount(); if (!acc2) return;
+      acc2.pinSet = true; setPinFor = ''; spErr = '';
+      save(); go('#/home'); break;
+    }
+    case 'login-changepin': {
+      var ac = db.team.filter(function (u) { return u.id === loginSel; })[0];
+      if (!ac) return;
+      openModal('تغيير الرقم السري: ' + ac.name,
+        '<label class="fld"><span>الرقم الحالي</span><input id="cp-old" type="password" inputmode="numeric"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>الرقم الجديد</span><input id="cp-new" type="password" inputmode="numeric"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>تأكيد الجديد</span><input id="cp-again" type="password" inputmode="numeric"></label>',
+        '<button class="btn primary" data-act="login-changepin-save" data-id="' + ac.id + '">حفظ</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'login-changepin-save': {
+      var ac3 = db.team.filter(function (u) { return u.id === id; })[0];
+      if (!ac3) return;
+      if (String(ac3.pin || '') !== val('cp-old').trim()) { toast('الرقم الحالي غلط'); return; }
+      var nn = val('cp-new').trim();
+      if (!/^\d{4,8}$/.test(nn)) { toast('اكتب ٤ أرقام على الأقل'); return; }
+      if (nn !== val('cp-again').trim()) { toast('الرقمين مش زي بعض'); return; }
+      ac3.pin = nn; ac3.pinSet = true; save(); closeModal(); render(); toast('الرقم اتغير'); break;
     }
     case 'logout': {
       db.settings.sessionId = '';
