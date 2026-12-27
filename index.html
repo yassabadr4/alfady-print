@@ -482,6 +482,15 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   .ltbl th,.ltbl td{white-space:nowrap}
 }
 
+/* price bar on the line form */
+.pricebar{display:flex;gap:10px;flex-wrap:wrap;background:#f7f4ee;border:1px solid #e3ddd2;border-radius:12px;padding:10px 12px;margin-top:2px}
+.pricebar .pb-cell{display:flex;flex-direction:column;gap:2px;min-width:92px}
+.pricebar .pb-cell span{font-size:11.5px;color:#8a8279}
+.pricebar .pb-cell b{font-size:17px;font-weight:700;color:#2f2b26}
+.pricebar .pb-cell.tot b{color:#1f6b3b}
+.pricebar.has{border-color:#cfd9c9;background:#f2f7ef}
+@media (max-width:520px){ .pricebar .pb-cell{flex:1 1 30%} .pricebar .pb-cell b{font-size:16px} }
+
 </style>
 </head>
 <body>
@@ -3399,6 +3408,7 @@ function render() {
   }
   var printOnly = route.name === 'print';
   document.getElementById('app').innerHTML = (printOnly ? '' : navHTML()) + '<main class="page">' + body + '</main>';
+  if (document.getElementById('q-pricebar')) updatePriceBar();
   window.scrollTo(0, 0);
 }
 function val(id) { var el = document.getElementById(id); return el ? String(el.value || '') : ''; }
@@ -3528,6 +3538,11 @@ function lineFormHTML() {
         '<label class="fld wide"><span>الصنف</span>' +
           '<button type="button" class="item-pick" id="q-item" data-act="open-items">' +
           '<span class="ip-text">اختار الصنف</span><span class="ip-go">▾</span></button></label>' +
+        '<div class="pricebar wide" id="q-pricebar">' +
+          '<div class="pb-cell"><span>السعر / وحدة</span><b id="pb-price">—</b></div>' +
+          '<div class="pb-cell"><span>الكمية</span><b id="pb-qty">—</b></div>' +
+          '<div class="pb-cell tot"><span>إجمالي السطر</span><b id="pb-total">—</b></div>' +
+        '</div>' +
         '<label class="fld"><span>الرمز</span><input id="q-sym" readonly style="background:#f2efe9;color:#6b6560" placeholder="من الصنف"></label>' +
         '<label class="fld"><span>رقم الصنف</span><input id="q-serial" value="" placeholder="بيتحدد بعد الصنف" readonly style="background:#f2efe9;color:#6b6560"></label>' +
         '<label class="fld wide"><span>الوصف</span><input id="q-desc" placeholder="وصف الشغل"></label>' +
@@ -4304,6 +4319,19 @@ function hideItemList() {
   if (box) { box.style.display = 'none'; box.innerHTML = ''; }
   itemPickIndex = -1;
 }
+function updatePriceBar() {
+  var bar = document.getElementById('q-pricebar');
+  if (!bar) return;
+  var pr = document.getElementById('q-price');
+  var qt = document.getElementById('q-qty');
+  var p = pr && pr.value !== '' ? num(pr.value) : null;
+  var q = qt && qt.value !== '' ? num(qt.value) : null;
+  var set = function (id, txt) { var e = document.getElementById(id); if (e) e.textContent = txt; };
+  set('pb-price', p == null ? '—' : money(p) + ' ج.م');
+  set('pb-qty', q == null ? '—' : money(q));
+  set('pb-total', (p == null || q == null) ? '—' : money(p * q) + ' ج.م');
+  bar.classList.toggle('has', p != null);
+}
 function pickItem(itemId) {
   var it = itemById(itemId);
   if (!it) return;
@@ -4316,6 +4344,7 @@ function pickItem(itemId) {
   var pr = document.getElementById('q-price');
   if (pr) { pr.value = (it.price == null ? '' : it.price); pr.dataset.auto = '1'; }
   hideItemList();
+  updatePriceBar();
   var q = document.getElementById('q-qty'); if (q) q.focus();
 }
 function clearPicked() {
@@ -4818,8 +4847,8 @@ document.addEventListener('input', function (ev) {
     var sy = document.getElementById('q-sym'); if (sy) sy.value = it ? (it.sym || '') : '';
     var se = document.getElementById('q-serial'); if (se) se.value = peekSerial();
   }
-  else if (act === 'q-qty' || act === 'd-customer') { autoPrice(false); }
-  else if (act === 'q-price') { el.dataset.auto = '0'; }
+  else if (act === 'q-qty' || act === 'd-customer') { autoPrice(false); updatePriceBar(); }
+  else if (act === 'q-price') { el.dataset.auto = '0'; updatePriceBar(); }
   else if (act === 'sheet-search') { renderSheet(el.value); }
 });
 
