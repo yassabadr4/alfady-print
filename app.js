@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2720';
+var BUILD_STAMP = 'v2026-12-27-2740';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -816,26 +816,45 @@ function snapSet() {
   (db.notifications || []).forEach(function (x) { n[x.id] = 1; });
   syncSnap = { base: snapParts(), orders: m, notif: n };
 }
+function fullSave() {
+  api('save', { db: db }).then(function (r) {
+    if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ كله · ' + new Date().toLocaleTimeString('ar-EG')); }
+    else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
+  }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
+}
 function pushNow() {
   if (!auth.token) return;
   if (!syncSnap) snapSet();
   var baseNow = snapParts();
   if (baseNow !== syncSnap.base) {
-    try {
-      var a = { customers: db.customers, items: db.items, team: db.team, settings: db.settings, departments: db.departments, jobTypes: db.jobTypes };
-      var b = JSON.parse(syncSnap.base);
-      var diff = '';
-      Object.keys(a).forEach(function (k) {
-        if (!diff && JSON.stringify(a[k]) !== JSON.stringify(b[k])) diff = k;
+    var oldBase = {};
+    try { oldBase = JSON.parse(syncSnap.base) || {}; } catch (e) { oldBase = {}; }
+    var bpay = { base: {} };
+    ['customers', 'items', 'team', 'departments', 'jobTypes'].forEach(function (k) {
+      var nowList = db[k] || [], oldList = oldBase[k] || [];
+      var oldIx = {};
+      oldList.forEach(function (x) { oldIx[x.id] = JSON.stringify(x); });
+      var nowIds = {}, ups = [];
+      nowList.forEach(function (x) {
+        if (!x || !x.id) return;
+        nowIds[x.id] = 1;
+        if (oldIx[x.id] !== JSON.stringify(x)) ups.push(x);
       });
-      window.__baseDiff = diff || 'unknown';
-      window.__baseDiffDetail = diff ? (JSON.stringify(a[diff]).slice(0, 200) + ' ||| ' + JSON.stringify(b[diff]).slice(0, 200)) : '';
-    } catch (e) {}
-    api('save', { db: db }).then(function (r) {
-      if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ كله · ' + new Date().toLocaleTimeString('ar-EG')); }
-      else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
-    }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
-    return;
+      var dl = oldList.filter(function (x) { return x && x.id && !nowIds[x.id]; }).map(function (x) { return x.id; });
+      if (ups.length || dl.length) bpay.base[k] = { upsert: ups, del: dl };
+    });
+    if (JSON.stringify(db.settings || {}) !== JSON.stringify(oldBase.settings || {})) bpay.base.settings = db.settings;
+    var bbytes = JSON.stringify(bpay).length;
+    lastPushBytes = bbytes;
+    try { window.__lastBaseBytes = bbytes; } catch (e) {}
+    if (!Object.keys(bpay.base).length) {
+      syncSnap.base = baseNow;
+    } else {
+      api('saveBase', bpay).then(function (r) {
+        if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ · ' + bbytes + ' بايت · ' + new Date().toLocaleTimeString('ar-EG')); }
+        else { fullSave(); }
+      }).catch(function () { fullSave(); });
+    }
   }
   var upsert = [], del = [], notif = [], nowIds = {};
   (db.orders || []).forEach(function (o) {
