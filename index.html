@@ -491,6 +491,22 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .pricebar.has{border-color:#cfd9c9;background:#f2f7ef}
 @media (max-width:520px){ .pricebar .pb-cell{flex:1 1 30%} .pricebar .pb-cell b{font-size:16px} }
 
+/* phone: wide tables become stacked cards */
+@media (max-width:760px){
+  .table-wrap{overflow:visible}
+  table.tbl{display:block;width:100%;border:0;background:transparent}
+  table.tbl thead{display:none}
+  table.tbl tbody{display:block}
+  table.tbl tbody tr{display:block;background:#fff;border:1px solid #e6e0d5;border-radius:12px;padding:8px 10px;margin:0 0 10px}
+  table.tbl tbody td{display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;border:0;padding:5px 0;text-align:right}
+  table.tbl tbody td::before{content:attr(data-l);color:#8a8279;font-size:12px;flex:0 0 auto;text-align:right}
+  table.tbl tbody td:empty{display:none}
+  table.tbl tbody td.actions{justify-content:flex-start;flex-wrap:wrap;gap:6px;padding-top:8px}
+  table.tbl tbody td.actions::before{display:none}
+  table.tbl tbody td.plan-cell{display:block}
+  table.tbl tbody td.plan-cell::before{display:block;margin-bottom:4px}
+}
+
 </style>
 </head>
 <body>
@@ -3437,6 +3453,14 @@ function render() {
   var printOnly = route.name === 'print';
   document.getElementById('app').innerHTML = (printOnly ? '' : navHTML()) + '<main class="page">' + body + '</main>';
   if (document.getElementById('q-pricebar')) updatePriceBar();
+  document.querySelectorAll('table.tbl').forEach(function (tb) {
+    var hs = [].map.call(tb.querySelectorAll('thead th'), function (h) { return (h.textContent || '').trim(); });
+    tb.querySelectorAll('tbody tr').forEach(function (tr) {
+      [].forEach.call(tr.children, function (td, i) {
+        if (!td.getAttribute('data-l')) td.setAttribute('data-l', hs[i] || '');
+      });
+    });
+  });
   window.scrollTo(0, 0);
 }
 function val(id) { var el = document.getElementById(id); return el ? String(el.value || '') : ''; }
