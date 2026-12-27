@@ -3439,7 +3439,12 @@ var DATA_TABS = [
 
 function navHTML() {
   var on = route.name;
-  var links = NAV.map(function (it) {
+  var links = NAV.filter(function (it) {
+    if (isManager()) return true;
+    if (it[2] === 'reports' || it[2] === 'data') return false;
+    if (it[2] === 'new') return false;
+    return true;
+  }).map(function (it) {
     var active = it[2] === on || (it[2] === 'orders' && on === 'order') ||
       (it[2] === 'stages' && on === 'stage') ||
       (it[2] === 'data' && ['customers', 'items', 'types', 'team', 'settings'].indexOf(on) >= 0);
@@ -3470,6 +3475,7 @@ function navHTML() {
     '<nav class="tabbar">' + TABS.map(function (t) {
       var active = t[2] === on || (t[2] === 'orders' && on === 'order') || (t[2] === 'stages' && on === 'stage');
       if (t[2] === 'new') {
+        if (!isManager()) return '';
         return '<a href="' + t[0] + '" class="tab-add" aria-label="طلبية جديدة"><span>' + ICONS.new + '</span></a>';
       }
       return '<a href="' + t[0] + '" class="' + (active ? 'on' : '') + '">' +
@@ -3871,7 +3877,11 @@ function viewStage(key) {
   return '<div class="page-head"><div><h1>' + esc(s.name) + '</h1>' +
       '<div class="sub">' + q.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
       '<div class="grow"></div><a class="btn sm" href="#/stages">كل المراحل</a></div>' +
-    (viewAs() !== 'all' ? '<div class="note">بتشوف شغل <b>' + esc(viewAs()) + '</b> بس. من فوق تقدر ترجع تشوف الكل.</div>' : '') +
+    (viewAs() !== 'all'
+      ? '<div class="note">' + (isManager()
+          ? 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس. من فوق تقدر ترجع تشوف الكل.'
+          : 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس — اللي متسجل عليك.') + '</div>'
+      : '') +
     (q.length ? '<div class="qlist">' + cards + '</div>' :
       '<div class="card"><div class="card-body empty">مفيش شغل واقف في المرحلة دي</div></div>');
 }
