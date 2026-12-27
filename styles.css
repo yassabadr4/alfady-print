@@ -657,3 +657,14 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .doctbl th{width:110px;background:var(--line-2);font-weight:600}
 .docsign{display:flex;justify-content:space-between;margin-top:36px;font-size:12px;color:var(--muted)}
 .docsign span{border-top:1px solid var(--line);padding-top:6px;width:45%;text-align:center}
+
+/* ---------------- كمية كل مرحلة ---------------- */
+.stage-qty{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px}
+.sq-row{display:flex;align-items:center;gap:8px;font-size:13px}
+.sq-row span{flex:1;color:var(--ink-2)}
+.sq-row .num-in{width:76px}
+.linemeta{color:var(--ink-3);font-size:12px}
+.st .sq{font-weight:700;font-size:11px;opacity:.85}
+.sqfold{margin:6px 0 2px}
+.sqfold>summary{padding:8px 2px}
+.ocard-ph{color:var(--ink-2);direction:ltr;unicode-bidi:embed}

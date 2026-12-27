@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2560';
+var BUILD_STAMP = 'v2026-12-27-2600';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1297,7 +1297,8 @@ function viewOrders() {
     return '<a class="orow' + (o.rush && openN > 0 ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
       '<span class="orow-no">' + o.no + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
-        '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) + '</i></span>' +
+        '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) +
+          ((c.mobile || c.phone) ? ' · <span class="ocard-ph">' + esc(c.mobile || c.phone) + '</span>' : '') + '</i></span>' +
       '<span class="orow-side">' + orderState(o) +
         (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '<i class="paid">مدفوع</i>') + '</span></a>';
   }).join('');
@@ -1381,10 +1382,20 @@ function lineFormHTML() {
         '<label class="fld wide"><span>ملاحظات</span><input id="q-note" placeholder="ملاحظة تروح للورشة"></label>' +
         '<label class="fld"><span>الخامة</span><input id="q-material" placeholder="DTF / سبلميشن / فينيل"></label>' +
         '<label class="fld"><span>كمية الخام</span><input id="q-raw" placeholder="مثال: 4 رول"></label>' +
+        '<label class="fld"><span>كود قديم</span><input id="q-oldcode" dir="ltr" placeholder="الكود القديم للصنف"></label>' +
+        '<label class="fld"><span>سبلمشن</span><input id="q-sub" placeholder="مقاس/ملاحظة السبلمشن"></label>' +
+        '<label class="fld"><span>عرض التوب</span><input id="q-top" dir="ltr" placeholder="مثال: 1.60"></label>' +
         '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
         '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
         '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
       '</div>' +
+      '<details class="fold sqfold"><summary>كمية كل مرحلة (اختياري)</summary>' +
+        '<div class="stage-qty" style="padding:8px 2px 2px">' + STAGES.map(function (st) {
+          return '<label class="sq-row"><span>' + esc(st.name) + '</span>' +
+            '<input class="num-in" type="number" step="any" min="0" inputmode="decimal" data-entry-stage-qty="' + st.key + '" placeholder="الكل"></label>';
+        }).join('') + '</div>' +
+        '<div class="hint" style="padding:0 2px 6px">لو مرحلة بتاخد كمية أقل من كمية السطر، اكتبها هنا. فاضي = الكمية كلها.</div>' +
+      '</details>' +
       '<div class="imgrow">' +
         '<label class="imgpick"><input id="q-image" type="file" accept="image/*" data-act="q-image">' +
           '<span>صورة التصميم</span></label>' +
@@ -1402,7 +1413,8 @@ function planChips(l) {
   if (!l.plan || !l.plan.length) return '<div class="plan"><span class="st">بدون مراحل (صنف مخزني)</span></div>';
   return '<div class="plan">' + (l.plan || []).map(function (k, i) {
     var cls = lineTicked(l, k) ? 'done' : (i === l.stageIdx ? 'now' : '');
-    return '<span class="st ' + cls + '">' + esc(stageName(k)) + '</span>';
+    var sq = (l.stageQty && l.stageQty[k]) ? ' <b class="sq">' + esc(money(l.stageQty[k])) + '</b>' : '';
+    return '<span class="st ' + cls + '">' + esc(stageName(k)) + sq + '</span>';
   }).join('<span class="arrow">‹</span>') + '</div>';
 }
 
@@ -1418,7 +1430,12 @@ function linesListHTML(lines, opts) {
       '<td><div class="titem">' +
         (l.image ? '<img class="lthumb" src="' + l.image + '" alt="">' : '') +
         '<span><b>' + esc(l.itemName) + '</b>' +
-        (l.desc ? '<i>' + esc(l.desc) + '</i>' : '') + '</span></div></td>' +
+        (l.desc ? '<i>' + esc(l.desc) + '</i>' : '') +
+        ((l.oldCode || l.sub || l.topWidth) ? '<i class="linemeta">' +
+          (l.oldCode ? 'كود قديم: ' + esc(l.oldCode) : '') +
+          (l.sub ? (l.oldCode ? ' · ' : '') + 'سبلمشن: ' + esc(l.sub) : '') +
+          (l.topWidth ? ((l.oldCode || l.sub) ? ' · ' : '') + 'عرض التوب: ' + esc(l.topWidth) : '') + '</i>' : '') +
+        '</span></div></td>' +
       '<td class="num">' + esc(l.sym || '') + '</td>' +
       '<td class="num">' + esc(l.serial || '') + '</td>' +
       '<td class="num">' + money(l.qty) + '</td>' +
@@ -2534,7 +2551,7 @@ function recordModal(lineId) {
     '<div class="hint" style="margin-bottom:10px">' + esc(cust(o.customerId).name) + ' · طلبية ' + o.no + ' · ' + esc(l.itemName) + '</div>' +
     planChips(l) +
     '<div class="entry-grid" style="margin-top:12px">' +
-      '<label class="fld"><span>الكمية المنفذة</span><input id="m-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(l.qty) + '"></label>' +
+      '<label class="fld"><span>الكمية المنفذة</span><input id="m-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc((l.stageQty && l.stageQty[st]) ? l.stageQty[st] : l.qty) + '"></label>' +
       '<label class="fld"><span>اللي سجّل</span><select id="m-by">' + designerOptions(owner) + '</select></label>' +
       (st === 'press' ? '<label class="fld wide"><span>مكان الكبس</span><select id="m-place">' +
         '<option value="داخلي">داخلي</option><option value="خارجي">خارجي</option><option value="بالمصنع">بالمصنع</option></select></label>' : '') +
@@ -2786,15 +2803,22 @@ function readLineForm() {
   var plan = (it.plan || []).slice();
   if (!plan.length) return { error: 'الصنف «' + it.name + '» ملوش خطة مراحل — ظبطها من الأصناف الأول' };
   var price = priceRaw === '' ? (it.price == null ? 0 : num(it.price)) : num(priceRaw);
+  var stageQty = {};
+  [].forEach.call(document.querySelectorAll('[data-entry-stage-qty]'), function (inp) {
+    var k = inp.getAttribute('data-entry-stage-qty'), v = String(inp.value || '').trim();
+    if (v !== '' && num(v) > 0 && num(v) !== qty) stageQty[k] = num(v);
+  });
   return {
     line: {
       id: uid('l-'), serial: nextSerial(), sym: sym, image: pendingImage || '',
       itemId: it.id, itemCode: it.code, itemName: it.name,
       departmentCode: '',
       desc: val('q-desc'), material: val('q-material'), rawQty: val('q-raw'),
+      oldCode: val('q-oldcode'), sub: val('q-sub'), topWidth: val('q-top'),
       qty: qty, price: price,
       designer: val('q-designer') || userName(), note: val('q-note'),
-      jobTypeId: it.jobTypeId || '', plan: plan, stageIdx: 0, done: false, history: []
+      jobTypeId: it.jobTypeId || '', plan: plan, stageIdx: 0, done: false, history: [],
+      stageQty: stageQty
     }
   };
 }
@@ -3062,9 +3086,18 @@ function handleAct(act, el, ev) {
           '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>' +
           '<label class="fld wide"><span>المصمم</span><select id="ed-designer">' + designerOptions(le.designer) + '</select></label>' +
           '<label class="fld wide"><span>ملاحظات</span><input id="ed-note" value="' + esc(le.note || '') + '"></label>' +
+          '<label class="fld"><span>كود قديم</span><input id="ed-oldcode" dir="ltr" value="' + esc(le.oldCode || '') + '"></label>' +
+          '<label class="fld"><span>سبلمشن</span><input id="ed-sub" value="' + esc(le.sub || '') + '"></label>' +
+          '<label class="fld"><span>عرض التوب</span><input id="ed-top" dir="ltr" value="' + esc(le.topWidth || '') + '"></label>' +
         '</div>' +
         '<div class="sec" style="margin-top:14px"><h2>خطة المراحل</h2><span class="sec-sub">اللي عليها «خلصت» متسجل خلاص</span></div>' +
-        '<div class="rolechk">' + planBoxes + '</div>',
+        '<div class="rolechk">' + planBoxes + '</div>' +
+        '<div class="sec" style="margin-top:12px"><h2>كمية كل مرحلة</h2><span class="sec-sub">سيبها فاضية لو المرحلة بتاخد الكمية كلها</span></div>' +
+        '<div class="stage-qty">' + STAGES.map(function (st) {
+          var v = (le.stageQty && le.stageQty[st.key]) ? le.stageQty[st.key] : '';
+          return '<label class="sq-row"><span>' + esc(st.name) + '</span>' +
+            '<input class="num-in" type="number" step="any" min="0" inputmode="decimal" data-stage-qty="' + st.key + '" value="' + (v === '' ? '' : esc(v)) + '" placeholder="الكل"></label>';
+        }).join('') + '</div>',
         '<button class="btn primary" data-act="line-edit-save" data-id="' + le.id + '">حفظ التعديل</button>' +
         '<button class="btn" data-act="modal-close">إلغاء</button>');
       break;
@@ -3086,6 +3119,13 @@ function handleAct(act, el, ev) {
       ls.price = pr === '' ? null : num(pr);
       ls.designer = val('ed-designer') || ls.designer;
       ls.note = val('ed-note');
+      ls.oldCode = val('ed-oldcode'); ls.sub = val('ed-sub'); ls.topWidth = val('ed-top');
+      var sq = {};
+      [].forEach.call(document.querySelectorAll('[data-stage-qty]'), function (inp) {
+        var k = inp.getAttribute('data-stage-qty'), v = String(inp.value || '').trim();
+        if (v !== '' && num(v) > 0 && num(v) !== num(ls.qty)) sq[k] = num(v);
+      });
+      ls.stageQty = sq;
       ls.plan = picked2;
       ls.doneStages = (ls.doneStages || []).filter(function (k) { return picked2.indexOf(k) >= 0; });
       syncStageIdx(ls);
