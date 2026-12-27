@@ -3258,7 +3258,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-1755';
+var BUILD_STAMP = 'v2026-12-27-1758';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3339,14 +3339,29 @@ function defaultPrice(customerId, itemCode, qty) {
 }
 
 /* ------------------------------ إشعارات --------------------------------- */
-function notify(who, text, link) {
+function teamPhone(name) {
+  var u = db.team.filter(function (x) { return x.name === name; })[0];
+  return u && u.phone ? String(u.phone) : '';
+}
+function waSendLink(phone, text) {
+  var ph = waPhone(phone);
+  return ph ? ('https://wa.me/' + ph + '?text=' + encodeURIComponent(text)) : ('https://wa.me/?text=' + encodeURIComponent(text));
+}
+// the single place a notification leaves the app. provider 'tap' = one-tap WhatsApp link.
+function sendOut(who, text, link) {
   if (!who) return;
-  db.notifications.unshift({ id: uid('n-'), to: who, text: text, link: link || '', at: Date.now(), read: false });
+  var rec = {
+    id: uid('n-'), to: who, text: text, link: link || '', at: Date.now(), read: false,
+    phone: teamPhone(who), provider: (db.settings.notifyProvider || 'tap')
+  };
+  db.notifications.unshift(rec);
   if (db.notifications.length > 300) db.notifications.length = 300;
   if (who === userName() && window.Notification && Notification.permission === 'granted') {
     try { new Notification('الفادى برنت', { body: text }); } catch (e) {}
   }
+  return rec;
 }
+function notify(who, text, link) { return sendOut(who, text, link); }
 function unreadCount() {
   var n = 0;
   db.notifications.forEach(function (x) { if (x.to === userName() && !x.read) n++; });
@@ -4066,9 +4081,11 @@ function viewReports() {
 function viewNotifs() {
   var mine = db.notifications.filter(function (n) { return n.to === userName(); });
   var list = mine.slice(0, 60).map(function (n) {
-    return '<a class="orow' + (n.read ? '' : ' unread') + '" href="' + (n.link || '#/home') + '">' +
-      '<span class="orow-no">•</span>' +
-      '<span class="orow-main"><b>' + esc(n.text) + '</b><i>' + dmyhm(n.at) + '</i></span></a>';
+    var ph = n.phone || teamPhone(n.to);
+    var wa = ph ? '<a class="btn sm" href="' + waSendLink(ph, n.text) + '" target="_blank" rel="noopener">واتساب</a>' : '';
+    return '<div class="orow' + (n.read ? '' : ' unread') + '">' +
+      '<a class="orow-main" href="' + (n.link || '#/home') + '"><b>' + esc(n.text) + '</b><i>' + dmyhm(n.at) + (n.to ? ' · لـ ' + esc(n.to) : '') + '</i></a>' +
+      '<span class="orow-side">' + wa + '</span></div>';
   }).join('');
   return '<div class="page-head"><div><h1>التنبيهات</h1><div class="sub">' + mine.filter(function (n) { return !n.read; }).length + ' جديد</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="notifs-read">علّم الكل مقروء</button></div>' +
@@ -4216,12 +4233,13 @@ function viewTeam() {
     var me = auth.user && u.id === auth.user.id;
     return '<div class="orow"><span class="orow-no">' + esc((u.name || '?').charAt(0)) + '</span>' +
       '<span class="orow-main"><b>' + esc(u.name) + (me ? ' <i class="me">(انت)</i>' : '') + '</b>' +
-        '<i>@' + esc(u.username) + ' · ' + roleLabel(u.role) + '</i></span>' +
+        '<i>@' + esc(u.username) + ' · ' + roleLabel(u.role) + (teamPhone(u.name) ? ' · ' + esc(teamPhone(u.name)) : ' · مفيش موبايل') + '</i></span>' +
       '<span class="orow-side">' +
         '<select data-act="team-role" data-id="' + u.id + '">' +
           ['manager', 'designer', 'print'].map(function (r) {
             return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleLabel(r) + '</option>';
           }).join('') + '</select>' +
+        '<button class="btn sm" data-act="team-phone" data-name="' + esc(u.name) + '">الموبايل</button>' +
         '<button class="btn sm" data-act="team-reset" data-id="' + u.id + '">كلمة السر</button>' +
         (me ? '' : '<button class="btn sm danger" data-act="team-del" data-id="' + u.id + '">حذف</button>') +
       '</span></div>';
@@ -4234,6 +4252,7 @@ function viewTeam() {
       '<label class="fld"><span>الاسم</span><input id="ntm-name" placeholder="اسم الشخص"></label>' +
       '<label class="fld"><span>اسم المستخدم</span><input id="ntm-user" dir="ltr" placeholder="username" autocomplete="off"></label>' +
       '<label class="fld"><span>كلمة السر</span><input id="ntm-pass" dir="ltr" placeholder="٦ حروف على الأقل" autocomplete="new-password"></label>' +
+      '<label class="fld"><span>رقم الموبايل (لتنبيه واتساب)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
       '<label class="fld"><span>الدور</span><select id="ntm-role"><option value="designer">مصمم</option>' +
         '<option value="print">طباعة</option><option value="manager">مدير</option></select></label>' +
       '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button>' +
@@ -4707,7 +4726,7 @@ function handleAct(act, el, ev) {
       };
       db.orders.push(o);
       o.lines.forEach(function (l) {
-        if (l.designer) notify(l.designer, 'شغلانة جديدة عندك: ' + l.itemName + ' — طلبية ' + o.no, '#/order/' + o.id);
+        if (l.designer) notify(l.designer, 'تم تسجيل أوردر: ' + l.itemName + ' — طلبية ' + o.no + ' (' + money(num(l.qty) * num(l.price)) + ')', '#/order/' + o.id);
       });
       save();
       draft = newDraft(); saveDraft();
@@ -4775,6 +4794,15 @@ function handleAct(act, el, ev) {
       if (allDone) audit(hit.order, 'الطلبية خلصت');
       if (!l.done && l.plan[l.stageIdx] === 'design' && l.designer) {
         notify(l.designer, 'شغل رجع للتصميم: ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
+      }
+      if (!l.done) {
+        var arrived = l.plan[l.stageIdx];
+        var ownerOfStage = db.settings.stageOwner[arrived] || '';
+        if (!ownerOfStage) {
+          var byRole = db.team.filter(function (u) { return u.role === 'print'; })[0];
+          ownerOfStage = byRole ? byRole.name : '';
+        }
+        if (ownerOfStage) notify(ownerOfStage, 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
       }
       if (l.done || l.plan[l.stageIdx] === 'deliver') {
         notify('يسى البدري', 'جاهز للتسليم: ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
@@ -4979,6 +5007,25 @@ function handleAct(act, el, ev) {
       db = migrate(seed());
       render(); break;
     }
+    case 'team-phone': {
+      if (!isManager()) { toast('المدير بس'); return; }
+      var pn = el.getAttribute('data-name');
+      var cur = db.team.filter(function (u) { return u.name === pn; })[0];
+      openModal('موبايل ' + pn,
+        '<label class="fld"><span>رقم الموبايل</span><input id="tp-phone" dir="ltr" inputmode="tel" value="' + esc(cur && cur.phone ? cur.phone : '') + '" placeholder="01xxxxxxxxx"></label>' +
+        '<div class="hint" style="margin-top:8px">التنبيه بيوصله على واتساب بضغطة واحدة من جوه النظام.</div>',
+        '<button class="btn primary" data-act="team-phone-save" data-name="' + esc(pn) + '">حفظ</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'team-phone-save': {
+      var pn2 = el.getAttribute('data-name');
+      var rec2 = db.team.filter(function (u) { return u.name === pn2; })[0];
+      if (!rec2) return;
+      rec2.phone = val('tp-phone').trim();
+      save(); closeModal(); render(); toast('اتحفظ الموبايل');
+      break;
+    }
     case 'team-reset': {
       if (!isManager()) { toast('المدير بس'); return; }
       var ru0 = (acctList || []).filter(function (u) { return u.id === id; })[0];
@@ -5031,7 +5078,7 @@ function handleAct(act, el, ev) {
       if (!tn || !tu || tp.length < 6) { var te = document.getElementById('team-err'); if (te) te.textContent = 'الاسم واسم المستخدم وكلمة سر ٦ حروف'; return; }
       api('users.create', { name: tn, username: tu, password: tp, role: val('ntm-role') }).then(function (r) {
         if (!r || !r.ok) { var te2 = document.getElementById('team-err'); if (te2) te2.textContent = (r && r.error) || 'مش عارف'; return; }
-        db.team.push({ id: r.user.id, name: tn, role: val('ntm-role') });
+        db.team.push({ id: r.user.id, name: tn, role: val('ntm-role'), phone: val('ntm-phone').trim() });
         save(); acctList = null; render(); toast('اتعمل حساب ' + tn);
       });
       break;
