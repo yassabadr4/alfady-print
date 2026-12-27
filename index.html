@@ -9,6 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script>
+(function(){try{if(!/[?&]v=/.test(location.search)){location.replace(location.pathname+"?v=2026-12-27-1430"+location.hash);}}catch(e){}})();
+</script>
+<script>
 window.__bootErrs=[];
 window.onerror=function(m,src,l,c){try{window.__bootErrs.push(m+' @'+l+':'+c);}catch(e){}
   setTimeout(function(){try{var d=document.getElementById('boot-err')||document.createElement('div');d.id='boot-err';
@@ -5247,6 +5250,9 @@ function boot() {
       try { localStorage.removeItem(KEY); } catch (e) {}
       db = migrate(seed());
       render();
+      fetch(SYNC_URL).then(function (x) { return x.json(); })
+        .then(function (h) { auth.accounts = (h && typeof h.accounts === 'number') ? h.accounts : -1; render(); })
+        .catch(function () {});
     }
   }).catch(function () { render(); });
 }
