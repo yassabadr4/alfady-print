@@ -567,7 +567,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2520';
+var BUILD_STAMP = 'v2026-12-27-2540';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1065,6 +1065,7 @@ function render() {
     case 'box': body = viewBox(route.id); break;
     case 'docs': body = viewDocs(); break;
     case 'movement': body = viewMovement(); break;
+    case 'doc': body = viewDoc(route.id); break;
     case 'waiting': body = viewWaiting(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
@@ -1967,7 +1968,7 @@ function viewDocs() {
     return true;
   }).sort(function (a, b) { return b.no - a.no; });
   var rows = list.slice(0, 300).map(function (d) {
-    return '<tr><td class="mono">' + d.no + '</td><td>' + dmyhm(d.at) + '</td>' +
+    return '<tr><td class="mono"><a class="olink" href="#/doc/' + d.no + '">' + d.no + '</a></td><td>' + dmyhm(d.at) + '</td>' +
       '<td><a class="olink" href="#/order/' + d.orderId + '">' + esc(d.orderNo) + '</a></td>' +
       '<td>' + esc(stageName(d.stage)) + '</td><td>' + esc(d.itemName) + '</td>' +
       '<td class="num">' + money(d.qty) + '</td><td>' + esc(d.by) + '</td></tr>';
@@ -2399,6 +2400,32 @@ function printCopy(o, c, tag) {
     '</div>';
 }
 
+function viewDoc(no) {
+  var d = (db.documents || []).filter(function (x) { return String(x.no) === String(no); })[0];
+  if (!d) return '<div class="card"><div class="card-body empty">المستند ده مش موجود.</div></div>';
+  var o = byId(db.orders, d.orderId);
+  var c = o ? cust(o.customerId) : { name: '', code: '', phone: '' };
+  var line = o ? (o.lines || []).filter(function (l) { return l.id === d.lineId; })[0] : null;
+  return '<div class="no-print"><div class="print-toolbar">' +
+      '<a class="btn" href="#/docs">رجوع للمستندات</a>' +
+      '<button class="btn primary" data-act="do-print">طباعة المستند</button>' +
+      (o ? '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>' : '') +
+      '<span class="hint">معاينة قبل الطباعة — مستند رقم ' + d.no + '</span>' +
+    '</div></div>' +
+    '<div class="docsheet">' +
+      '<div class="dochead"><div><b>' + esc(db.settings.shop) + '</b><span>فرع ' + esc(db.settings.branch) + '</span></div>' +
+        '<div class="docno"><b>مستند ' + d.no + '</b><span>' + dmyhm(d.at) + '</span></div></div>' +
+      '<table class="tbl doctbl"><tbody>' +
+        '<tr><th>الطلبية</th><td class="mono">' + esc(d.orderNo) + '</td><th>العميل</th><td>' + esc(c.name) + (c.code ? ' <span class="mono">(' + esc(c.code) + ')</span>' : '') + '</td></tr>' +
+        '<tr><th>الصنف</th><td>' + esc(d.itemName) + '</td><th>رقم الصنف</th><td class="mono">' + esc(d.serial || '') + '</td></tr>' +
+        '<tr><th>المرحلة</th><td>' + esc(stageName(d.stage)) + '</td><th>الكمية</th><td class="num">' + money(d.qty) + '</td></tr>' +
+        '<tr><th>بواسطة</th><td>' + esc(d.by) + '</td><th>التاريخ</th><td>' + dmyhm(d.at) + '</td></tr>' +
+        (line && line.desc ? '<tr><th>الوصف</th><td colspan="3">' + esc(line.desc) + '</td></tr>' : '') +
+        (line && line.material ? '<tr><th>الخامة</th><td colspan="3">' + esc(line.material) + '</td></tr>' : '') +
+      '</tbody></table>' +
+      '<div class="docsign"><span>توقيع المستلم</span><span>توقيع المسؤول</span></div>' +
+    '</div>';
+}
 function viewPrint(id) {
   var o = byId(db.orders, id);
   if (!o) return '<div class="card"><div class="card-body empty">الطلبية مش موجودة</div></div>';
