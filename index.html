@@ -2955,8 +2955,7 @@ var STAGES = [
   { key: 'design',  name: 'تصميم' },
   { key: 'send',    name: 'ارسال' },
   { key: 'receive', name: 'استقبال' },
-  { key: 'internal',name: 'داخلية' },
-  { key: 'zankat',  name: 'زنكات' },
+  { key: 'zankat',  name: 'زنكات داخليه' },
   { key: 'mold',    name: 'اسطمبه' },
   { key: 'film',    name: 'تصوير' },
   { key: 'print',   name: 'طباعه' },
@@ -2966,6 +2965,7 @@ var STAGES = [
   { key: 'cut',     name: 'تقطيع' },
   { key: 'deliver', name: 'تسليم' }
 ];
+var EMPTY_PLAN_ITEMS = { '10': ['deliver'], '11': ['deliver'], '12': ['deliver'], '13': ['deliver'], '14': ['deliver'], '15': ['deliver'] };
 var ITEM_PLANS = {'1': ['design', 'film', 'print', 'cover', 'deliver'], '2': ['design', 'film', 'print', 'cover', 'deliver'], '3': ['design', 'film', 'cover', 'deliver'], '4': ['design', 'film', 'print', 'cover', 'deliver'], '5': ['design', 'print', 'deliver'], '6': ['design', 'print', 'deliver'], '8': ['design', 'print', 'deliver'], '9': ['mold', 'deliver'], '10': [], '11': [], '12': [], '13': [], '14': [], '15': [], '16': ['press', 'deliver'], '17': ['press', 'deliver'], '74': ['design', 'print', 'deliver'], '75': ['design', 'film', 'print', 'cover', 'deliver'], '76': ['design', 'print', 'deliver'], '77': ['design', 'print', 'deliver'], '78': ['design', 'film', 'cover', 'deliver'], '79': ['print', 'deliver'], '81': ['design', 'cut', 'deliver'], '82': ['design', 'print', 'deliver'], '83': ['design', 'press', 'deliver'], '84': ['design', 'cut', 'deliver'], '85': ['design', 'cut', 'deliver'], '87': ['design', 'cut', 'deliver'], '88': ['design', 'cut', 'deliver'], '89': ['design', 'print', 'cut', 'deliver'], '90': ['design', 'cut', 'deliver'], '91': ['design', 'cut', 'deliver'], '93': ['design', 'print', 'cut', 'deliver']};
 var STAGE = {};
 STAGES.forEach(function (s, i) { STAGE[s.key] = s; STAGE[s.key].order = i; });
@@ -3280,7 +3280,8 @@ function migrate(d) {
   }
   if ((d.settings.plansVersion || 0) < 2) {
     (d.items || []).forEach(function (it) {
-      var pl = ITEM_PLANS[String(it.code)];
+      var pl0 = ITEM_PLANS[String(it.code)];
+      var pl = (pl0 && pl0.length) ? pl0 : EMPTY_PLAN_ITEMS[String(it.code)];
       if (pl && pl.length) {
         it.plan = pl.slice().sort(function (a, b) {
           return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99);
@@ -3294,6 +3295,10 @@ function migrate(d) {
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
   if (!d.settings.sync) d.settings.sync = { url: '', key: '' };
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
+  (function () {
+    var so = d.settings.stageOwner, vals = Object.keys(so).map(function (k) { return so[k]; });
+    if (vals.length && vals.every(function (v) { return v === 'ShroukTamer'; })) d.settings.stageOwner = {};
+  })();
   if (!d.settings.nextItemSerial) d.settings.nextItemSerial = 25420;
   (d.team || []).forEach(function (u) {
     if (!u.pin) u.pin = (u.role === 'manager' ? '1234' : '1111');
@@ -3310,7 +3315,12 @@ function migrate(d) {
     (o.lines || []).forEach(function (l) {
       if (!l.reprints) l.reprints = [];
       if (!l.versions) l.versions = [];
+      l.plan = (l.plan || []).map(function (k) { return k === 'internal' ? 'zankat' : k; })
+        .filter(function (k, i, a) { return a.indexOf(k) === i; });
+      (l.history || []).forEach(function (h) { if (h.stage === 'internal') h.stage = 'zankat'; });
       if (!l.doneStages) l.doneStages = (l.plan || []).slice(0, Math.max(0, Math.min(l.stageIdx || 0, (l.plan || []).length)));
+      l.doneStages = (l.doneStages || []).map(function (k) { return k === 'internal' ? 'zankat' : k; })
+        .filter(function (k, i, a) { return a.indexOf(k) === i; });
       if (d.settings.plansVersion >= 2) {
         var it2 = (d.items || []).filter(function (x) { return x.id === l.itemId || String(x.code) === String(l.itemCode); })[0];
         if (it2 && it2.plan && it2.plan.length) {
@@ -3474,7 +3484,8 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2410';
+var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
+var BUILD_STAMP = 'v2026-12-27-2420';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3997,8 +4008,7 @@ function viewHome() {
   var open = openLinesView();
   var today = db.orders.filter(function (o) { return o.date === todayISO(); });
   var stopped = db.orders.filter(function (o) { return o.stopped && !isImported(o); });
-  var due = 0;
-  db.orders.forEach(function (o) { if (!o.stopped && !isImported(o)) due += Math.max(0, orderTotal(o) - num(o.deposit)); });
+  var due = owedTotal();
   var counts = stageCounts();
   var boxRows = myBoxes().map(function (bx) {
     var n = boxQueue(bx.stage).length;
@@ -4381,7 +4391,7 @@ function viewStages() {
   var counts = stageCounts();
   var rows = STAGES.map(function (s) {
     var n = counts[s.key] || 0;
-    var owner = db.settings.stageOwner[s.key] || '';
+    var owner = db.settings.stageOwner[s.key] || stageOwnerName(s.key);
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
       '<span class="srow-name">' + esc(s.name) + (owner ? '<i>' + esc(owner) + '</i>' : '') + '</span>' +
       '<span class="srow-n">' + n + '</span><span class="srow-go">›</span></a>';
@@ -4631,7 +4641,8 @@ function viewReports() {
 /* ------------------------------- التنبيهات ------------------------------- */
 /* ------------------------- تقفيل اليوم + شاشة الورشة --------------------- */
 function todayOrders() { var t = todayISO(); return db.orders.filter(function (o) { return o.date === t; }); }
-function owedTotal() { var t = 0; db.orders.forEach(function (o) { t += Math.max(0, orderTotal(o) - num(o.deposit)); }); return t; }
+function owedTotal() { var t = 0; db.orders.forEach(function (o) { if (o.stopped) return; t += Math.max(0, orderTotal(o) - num(o.deposit)); }); return t; }
+function owedStopped() { var t = 0; db.orders.forEach(function (o) { if (!o.stopped) return; t += Math.max(0, orderTotal(o) - num(o.deposit)); }); return t; }
 function lastClose() { var c = db.settings.closings || []; return c.length ? c[c.length - 1] : null; }
 function viewClose() {
   var t = todayISO();
@@ -4656,6 +4667,7 @@ function viewClose() {
       '<div><b>' + money(cash) + '</b><span>كاش داخل النهاردة</span></div>' +
       '<div><b>' + money(val) + '</b><span>قيمة طلبيات النهاردة</span></div>' +
       '<div><b>' + money(owedTotal()) + '</b><span>إجمالي اللي على العملاء</span></div>' +
+      (owedStopped() > 0 ? '<div><b>' + money(owedStopped()) + '</b><span>على طلبيات موقوفة (مش داخل في الرقم)</span></div>' : '') +
     '</div>' +
     '<div class="card"><div class="card-body">' +
       (rows ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>طلبية</th><th>العميل</th><th>الإجمالي</th><th>مدفوع</th><th>الباقي</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
@@ -5021,7 +5033,7 @@ function viewTeam() {
 
 function viewSettings() {
   var stageRows = STAGES.map(function (s) {
-    var owner = db.settings.stageOwner[s.key] || '';
+    var owner = db.settings.stageOwner[s.key] || stageOwnerName(s.key);
     return '<div class="srow"><span class="srow-name">' + esc(s.name) + '</span>' +
       '<input class="num-in" type="number" min="1" value="' + stuckHours(s.key) + '" data-act="stuck-hours" data-id="' + s.key + '" title="حد التأخير بالساعات">' +
       '<select class="sel" data-act="stage-owner" data-id="' + s.key + '"><option value="">— مسؤول —</option>' +
@@ -5046,7 +5058,7 @@ function viewSettings() {
       '<div class="hint" style="margin-top:6px">لما تشغّلها، أي تنبيه يوصلك وانت فاتح النظام يظهر كإشعار على الجهاز.</div>' +
     '</div></div>' +
     '<div class="card"><div class="card-head"><h3>حسابك</h3></div><div class="card-body">' +
-      '<div class="hint">داخل باسم <b>' + esc(userName()) + '</b> — ' + roleLabel(myRole()) + '. البيانات بتتحفظ على السيرفر ومحمية باسم المستخدم وكلمة السر بتاعتك.</div>' +
+      '<div class="hint">داخل باسم <b>' + esc(userName()) + '</b> — ' + esc(myPerms().map(roleLabel).join(' + ')) + '. ' + esc(DATA_TRUTH) + '</div>' +
       '<div class="entry-foot"><button class="btn" data-act="sync-now">تحديث من السيرفر</button>' +
         '<button class="btn danger" data-act="logout">خروج</button>' +
         '<span class="hint" id="sync-status">' + (auth.token ? 'متصل' : 'مش متصل') + '</span></div>' +
@@ -5059,8 +5071,8 @@ function viewSettings() {
       '<input type="file" id="backup-file" accept="application/json" style="display:none"></div>' +
       '<div class="hint" style="margin-top:8px">' + (db.settings.lastBackup
         ? 'آخر نسخة: ' + dmyhm(db.settings.lastBackup)
-        : 'لسه مأخدتش نسخة — خد واحدة النهاردة') + ' · خد نسخة كل أسبوع، البيانات محفوظة في حساب جوجل بس.' + '</div>' +
-      '<div class="hint" style="margin-top:8px">البيانات محفوظة على الجهاز ده بس. النسخة دي بتنقلها لجهاز تاني.</div>' +
+        : 'لسه مأخدتش نسخة — خد واحدة النهاردة') + ' · خد نسخة كل أسبوع.' + '</div>' +
+      '<div class="hint" style="margin-top:8px">' + esc(DATA_TRUTH) + '</div>' +
     '</div></div>' +
     '<div class="card"><div class="card-body">' +
       '<button class="btn danger" data-act="reset-all">إرجاع البيانات التجريبية</button>' +
@@ -5414,6 +5426,7 @@ function readLineForm() {
   var priceRaw = val('q-price');
   var sym = it.sym || val('q-sym') || '';
   var plan = (it.plan || []).slice();
+  if (!plan.length) return { error: 'الصنف «' + it.name + '» ملوش خطة مراحل — ظبطها من الأصناف الأول' };
   var price = priceRaw === '' ? (it.price == null ? 0 : num(it.price)) : num(priceRaw);
   return {
     line: {
