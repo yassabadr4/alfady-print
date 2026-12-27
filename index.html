@@ -2961,9 +2961,11 @@ var STAGES = [
   { key: 'print',   name: 'طباعه' },
   { key: 'cover',   name: 'تغطيه' },
   { key: 'press',   name: 'كبس' },
+  { key: 'pressplace', name: 'مكان الكبس' },
   { key: 'cut',     name: 'تقطيع' },
   { key: 'deliver', name: 'تسليم' }
 ];
+var ITEM_PLANS = {'1': ['design', 'film', 'print', 'cover', 'deliver'], '2': ['design', 'film', 'print', 'cover', 'deliver'], '3': ['design', 'film', 'cover', 'deliver'], '4': ['design', 'film', 'print', 'cover', 'deliver'], '5': ['design', 'print', 'deliver'], '6': ['design', 'print', 'deliver'], '8': ['design', 'print', 'deliver'], '9': ['mold', 'deliver'], '10': [], '11': [], '12': [], '13': [], '14': [], '15': [], '16': ['press', 'deliver'], '17': ['press', 'deliver'], '74': ['design', 'print', 'deliver'], '75': ['design', 'film', 'print', 'cover', 'deliver'], '76': ['design', 'print', 'deliver'], '77': ['design', 'print', 'deliver'], '78': ['design', 'film', 'cover', 'deliver'], '79': ['print', 'deliver'], '81': ['design', 'cut', 'deliver'], '82': ['design', 'print', 'deliver'], '83': ['design', 'press', 'deliver'], '84': ['design', 'cut', 'deliver'], '85': ['design', 'cut', 'deliver'], '87': ['design', 'cut', 'deliver'], '88': ['design', 'cut', 'deliver'], '89': ['design', 'print', 'cut', 'deliver'], '90': ['design', 'cut', 'deliver'], '91': ['design', 'cut', 'deliver'], '93': ['design', 'print', 'cut', 'deliver']};
 var STAGE = {};
 STAGES.forEach(function (s, i) { STAGE[s.key] = s; STAGE[s.key].order = i; });
 
@@ -3275,6 +3277,17 @@ function migrate(d) {
     refreshItems(d);
     d.settings.itemsVersion = ITEMS_VERSION;
   }
+  if ((d.settings.plansVersion || 0) < 2) {
+    (d.items || []).forEach(function (it) {
+      var pl = ITEM_PLANS[String(it.code)];
+      if (pl && pl.length) {
+        it.plan = pl.slice().sort(function (a, b) {
+          return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99);
+        });
+      }
+    });
+    d.settings.plansVersion = 2;
+  }
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
@@ -3293,7 +3306,19 @@ function migrate(d) {
   d.orders.forEach(function (o) {
     if (!o.events) o.events = [];
     if (!o.pub) o.pub = pubTok();
-    (o.lines || []).forEach(function (l) { if (!l.reprints) l.reprints = []; if (!l.versions) l.versions = []; });
+    (o.lines || []).forEach(function (l) {
+      if (!l.reprints) l.reprints = [];
+      if (!l.versions) l.versions = [];
+      if (!l.doneStages) l.doneStages = (l.plan || []).slice(0, Math.max(0, Math.min(l.stageIdx || 0, (l.plan || []).length)));
+      if (d.settings.plansVersion >= 2) {
+        var it2 = (d.items || []).filter(function (x) { return x.id === l.itemId || String(x.code) === String(l.itemCode); })[0];
+        if (it2 && it2.plan && it2.plan.length) {
+          l.plan = it2.plan.slice();
+          l.doneStages = (l.doneStages || []).filter(function (k) { return l.plan.indexOf(k) >= 0; });
+        }
+      }
+      syncStageIdx(l);
+    });
   });
   return d;
 }
@@ -3340,18 +3365,42 @@ function orderTotal(o) { var t = 0; o.lines.forEach(function (l) { if (l.price =
 function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.price == null) n++; }); return n; }
 function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
-function currentStage(l) { if (l.done || !l.plan || !l.plan.length) return null; return l.plan[l.stageIdx] || null; }
-/* الاستقبال مرحلة موجودة بس مش إلزامية: السطر بيعديها لوحده */
-var SKIP_STAGES = { receive: 1 };
-function nextStageIdx(l, from) {
-  var i = (from === undefined ? l.stageIdx : from) + 1;
-  while (i < l.plan.length && SKIP_STAGES[l.plan[i]]) i++;
-  return i;
+/* كل سطر شايل مجموعة مراحل من خطة الصنف، وكل مرحلة تتعلّم لما تخلص.
+   مفيش ترتيب إلزامي: أي مرحلة تتسجل في أي وقت، واللي بعدها = أول مرحلة لسه متعلمتش. */
+/* مراحل بترجع في الخطة بس مش شرط إنها تتعلّم عشان السطر يخلص */
+var OPTIONAL_STAGES = { send: 1, receive: 1, pressplace: 1 };
+function lineTicked(l, key) { return (l.doneStages || []).indexOf(key) >= 0; }
+function lineStages(l) {
+  return (l.plan || []).slice().sort(function (a, b) {
+    return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99);
+  });
 }
-function nextStageOf(l) {
-  if (!l.plan || l.done) return null;
-  var i = nextStageIdx(l, l.stageIdx);
-  return i < l.plan.length ? l.plan[i] : null;
+function lineOpenStages(l) {
+  return lineStages(l).filter(function (k) { return !OPTIONAL_STAGES[k] && !lineTicked(l, k); });
+}
+/* الشغل جاهز للمرحلة دي لما كل اللي قبلها (الإلزامي) خلص */
+function stageReady(l, key) {
+  var ord = STAGE[key] ? STAGE[key].order : 99;
+  return lineStages(l).every(function (k) {
+    var o = STAGE[k] ? STAGE[k].order : 99;
+    if (k === key || o >= ord) return true;
+    if (OPTIONAL_STAGES[k]) return true;
+    return lineTicked(l, k);
+  });
+}
+function syncStageIdx(l) {
+  var open = lineOpenStages(l);
+  if (!open.length) { l.stageIdx = (l.plan || []).length; l.done = true; if (!l.doneAt) l.doneAt = Date.now(); return; }
+  l.stageIdx = (l.plan || []).indexOf(open[0]);
+  if (l.stageIdx < 0) l.stageIdx = 0;
+  l.done = false;
+}
+function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = lineOpenStages(l); return o.length ? o[0] : null; }
+function nextStageOf(l) { var o = lineOpenStages(l); return o.length > 1 ? o[1] : null; }
+function tickStage(l, key) {
+  if (!l.doneStages) l.doneStages = [];
+  if (l.doneStages.indexOf(key) < 0) l.doneStages.push(key);
+  syncStageIdx(l);
 }
 function stageLabel(l) {
   var cur = currentStage(l), nxt = nextStageOf(l);
@@ -3421,7 +3470,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2330';
+var BUILD_STAMP = 'v2026-12-27-2350';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -4149,7 +4198,7 @@ function lineFormHTML() {
 function planChips(l) {
   if (!l.plan || !l.plan.length) return '<div class="plan"><span class="st">بدون مراحل (صنف مخزني)</span></div>';
   return '<div class="plan">' + (l.plan || []).map(function (k, i) {
-    var cls = l.done ? 'done' : (i < l.stageIdx ? 'done' : (i === l.stageIdx ? 'now' : ''));
+    var cls = lineTicked(l, k) ? 'done' : (i === l.stageIdx ? 'now' : '');
     return '<span class="st ' + cls + '">' + esc(stageName(k)) + '</span>';
   }).join('<span class="arrow">‹</span>') + '</div>';
 }
@@ -4342,7 +4391,8 @@ function viewStages() {
 
 function stageQueue(key) {
   return orderLines().filter(function (x) {
-    return !x.line.done && !x.order.stopped && currentStage(x.line) === key && matchesView(x.line);
+    return !x.line.done && !x.order.stopped && (x.line.plan || []).indexOf(key) >= 0 &&
+      !lineTicked(x.line, key) && matchesView(x.line);
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -4643,12 +4693,10 @@ function workshopQueue(key) {
 function boxQueue(stage) {
   return orderLines().filter(function (x) {
     if (x.line.done || x.order.stopped) return false;
-    if (stage === 'receive') {
-      // الاستقبال مش إلزامي: بنعرض الشغل اللي جاي عليه، والتسجيل بيعديه
-      var i = x.line.stageIdx + 1;
-      return !SKIP_STAGES[currentStage(x.line)] && x.line.plan[i] === 'receive';
-    }
-    return currentStage(x.line) === stage;
+    var l = x.line;
+    if ((l.plan || []).indexOf(stage) < 0) return false;
+    if (lineTicked(l, stage)) return false;
+    return stageReady(l, stage);
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -5476,13 +5524,11 @@ function handleAct(act, el, ev) {
       var ri = lp.plan.indexOf('receive');
       if (ri < 0) { toast('السطر ده ملوش مرحلة استقبال'); return; }
       lp.history.push({ stage: 'receive', qty: num(lp.qty), note: '', by: userName(), at: Date.now() });
-      var nIdx2 = nextStageIdx(lp, ri);
-      var movedTxt;
-      if (nIdx2 >= lp.plan.length) { lp.stageIdx = lp.plan.length - 1; lp.done = true; lp.doneAt = Date.now(); movedTxt = 'خلص السطر بالكامل'; }
-      else { lp.stageIdx = nIdx2; movedTxt = 'راح على: ' + stageName(lp.plan[lp.stageIdx]); }
+      tickStage(lp, 'receive');
+      var movedTxt = lp.done ? 'خلص السطر بالكامل' : ('اللي بعده: ' + stageName(currentStage(lp)));
       audit(hp.order, 'استقبال — ' + lp.itemName);
-      var ownerNext = stageOwnerName(lp.plan[lp.stageIdx]);
-      if (!lp.done && ownerNext) notify(ownerNext, 'وصل شغل جديد على ' + stageName(lp.plan[lp.stageIdx]) + ': ' + lp.itemName + ' — طلبية ' + hp.order.no, '#/order/' + hp.order.id);
+      var ownerNext = lp.done ? '' : stageOwnerName(currentStage(lp));
+      if (!lp.done && ownerNext) notify(ownerNext, 'وصل شغل جديد على ' + stageName(currentStage(lp)) + ': ' + lp.itemName + ' — طلبية ' + hp.order.no, '#/order/' + hp.order.id);
       save(); render(); toast(movedTxt);
       break;
     }
@@ -5504,7 +5550,7 @@ function handleAct(act, el, ev) {
       var l = hit.line;
       if (l.done) { closeModal(); return; }
       var qty = num(val('m-qty')); if (qty <= 0) qty = num(l.qty);
-      var stage = l.plan[l.stageIdx];
+      var stage = currentStage(l) || l.plan[l.stageIdx];
       if (stage === 'design') {
         var img = modalImage || l.image || '';
         if (!img) { toast('لازم ترفع صورة التصميم الأول'); return; }
@@ -5517,19 +5563,20 @@ function handleAct(act, el, ev) {
         stage: stage, qty: qty, note: val('m-note'), by: val('m-by') || userName(),
         at: Date.now(), place: document.getElementById('m-place') ? val('m-place') : ''
       });
+      tickStage(l, stage);
       var moved;
-      var nIdx = nextStageIdx(l, l.stageIdx);
-      if (nIdx >= l.plan.length) { l.stageIdx = l.plan.length - 1; l.done = true; l.doneAt = Date.now(); moved = 'خلص السطر بالكامل'; }
-      else { l.stageIdx = nIdx; moved = 'راح على: ' + stageName(l.plan[l.stageIdx]); }
+      var nx = currentStage(l);
+      if (l.done || !nx) { moved = 'خلص السطر بالكامل'; }
+      else { moved = 'اللي بعده: ' + stageName(nx); }
       audit(hit.order, stageName(stage) + ' خلصت — ' + l.itemName);
       var allDone = hit.order.lines.length && hit.order.lines.every(function (x) { return x.done; });
       if (allDone) audit(hit.order, 'الطلبية خلصت');
-      if (!l.done && l.plan[l.stageIdx] === 'design' && l.designer) {
+      if (!l.done && currentStage(l) === 'design' && l.designer) {
         notify(l.designer, 'شغل رجع للتصميم: ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
       }
       if (!l.done) {
-        var arrived = l.plan[l.stageIdx];
-        var ownerOfStage = stageOwnerName(arrived);
+        var arrived = currentStage(l);
+        var ownerOfStage = arrived ? stageOwnerName(arrived) : '';
         if (ownerOfStage) {
           notify(ownerOfStage, 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no, '#/order/' + hit.order.id);
           nextStageWa = { name: ownerOfStage, text: 'وصل شغل جديد على ' + stageName(arrived) + ': ' + l.itemName + ' — طلبية ' + hit.order.no };
