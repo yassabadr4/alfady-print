@@ -668,3 +668,5 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .sqfold{margin:6px 0 2px}
 .sqfold>summary{padding:8px 2px}
 .ocard-ph{color:var(--ink-2);direction:ltr;unicode-bidi:embed}
+.orow-no .mz{display:block;font-size:10px;font-style:normal;color:var(--ink-3);font-weight:400;direction:ltr}
+.pitcode{display:block;font-size:9px;color:#6b6560;margin-top:1px}

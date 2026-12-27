@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2600';
+var BUILD_STAMP = 'v2026-12-27-2630';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1168,7 +1168,7 @@ function viewHome() {
     var c = cust(o.customerId);
     var rem = Math.max(0, orderTotal(o) - num(o.deposit));
     return '<a class="orow" href="#/order/' + o.id + '">' +
-      '<span class="orow-no">' + o.no + '</span>' +
+      '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
         '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر</i></span>' +
       '<span class="orow-side">' + orderState(o) +
@@ -1205,6 +1205,11 @@ function orderState(o) {
 
 /* -------------------------------- الطلبيات ------------------------------- */
 var ordersFilter = { q: '', state: 'all', imp: 'real', mode: 'orders' };
+function normNo(x) {
+  var t = String(x == null ? '' : x).replace(/[^0-9]/g, '');
+  return t.replace(/^0+/, '');
+}
+function mizanOf(o) { return String((o && o.mizanNo) || '').trim(); }
 function isImported(o) { return (String(o.id || '').indexOf('o-imp-') === 0) || o.createdBy === 'استيراد'; }
 
 function mineOnly(o) {
@@ -1283,8 +1288,12 @@ function viewOrders() {
     if (ordersFilter.imp === 'real' && isImported(o)) return false;
     if (ordersFilter.imp === 'imp' && !isImported(o)) return false;
     if (qq) {
-      var hay = (o.no + ' ' + o.date + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (o.note || '')).toLowerCase();
-      if (hay.indexOf(qq) < 0) return false;
+      var hay = (o.no + ' ' + (o.mizanNo || '') + ' ' + o.date + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (c.mobile || '') + ' ' + (o.note || '')).toLowerCase();
+      if (hay.indexOf(qq) < 0) {
+        var nq = normNo(qq);
+        var hitNo = nq && (normNo(o.no).indexOf(nq) === 0 || normNo(o.mizanNo).indexOf(nq) === 0);
+        if (!hitNo) return false;
+      }
     }
     return true;
   });
@@ -1295,7 +1304,7 @@ function viewOrders() {
     var total = orderTotal(o);
     var rem = Math.max(0, total - num(o.deposit));
     return '<a class="orow' + (o.rush && openN > 0 ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
-      '<span class="orow-no">' + o.no + '</span>' +
+      '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
         '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) +
           ((c.mobile || c.phone) ? ' · <span class="ocard-ph">' + esc(c.mobile || c.phone) + '</span>' : '') + '</i></span>' +
@@ -1334,7 +1343,7 @@ function viewOrders() {
 
 /* ------------------------------ طلبية جديدة ------------------------------ */
 var draft = null;
-function newDraft() { return { date: todayISO(), customerText: '', note: '', deposit: '', lines: [], rush: false }; }
+function newDraft() { return { date: todayISO(), customerText: '', note: '', deposit: '', mizanNo: '', lines: [], rush: false }; }
 function loadDraft() {
   try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { draft = null; }
   if (!draft || !draft.lines) draft = newDraft();
@@ -1431,10 +1440,14 @@ function linesListHTML(lines, opts) {
         (l.image ? '<img class="lthumb" src="' + l.image + '" alt="">' : '') +
         '<span><b>' + esc(l.itemName) + '</b>' +
         (l.desc ? '<i>' + esc(l.desc) + '</i>' : '') +
-        ((l.oldCode || l.sub || l.topWidth) ? '<i class="linemeta">' +
-          (l.oldCode ? 'كود قديم: ' + esc(l.oldCode) : '') +
-          (l.sub ? (l.oldCode ? ' · ' : '') + 'سبلمشن: ' + esc(l.sub) : '') +
-          (l.topWidth ? ((l.oldCode || l.sub) ? ' · ' : '') + 'عرض التوب: ' + esc(l.topWidth) : '') + '</i>' : '') +
+        (function () {
+          var bits = [];
+          if (l.itemCode) bits.push('كود الصنف: ' + esc(l.itemCode));
+          if (l.oldCode) bits.push('كود قديم: ' + esc(l.oldCode));
+          if (l.sub) bits.push('سبلمشن: ' + esc(l.sub));
+          if (l.topWidth) bits.push('عرض التوب: ' + esc(l.topWidth));
+          return bits.length ? '<i class="linemeta">' + bits.join(' · ') + '</i>' : '';
+        })() +
         '</span></div></td>' +
       '<td class="num">' + esc(l.sym || '') + '</td>' +
       '<td class="num">' + esc(l.serial || '') + '</td>' +
@@ -1500,6 +1513,7 @@ function viewNewOrder() {
           '<option value="">عادي</option>' +
           '<option value="1"' + (draft.rush ? ' selected' : '') + '>مستعجل — يسبق الطابور</option>' +
         '</select></label>' +
+        '<label class="fld"><span>رقم الميزان</span><input id="d-mizan" dir="ltr" inputmode="numeric" placeholder="لو العميل جاب رقمه القديم" value="' + esc(draft.mizanNo || '') + '"></label>' +
         '<label class="fld wide"><span>ملاحظات الطلبية</span><input id="d-note" value="' + esc(draft.note) + '"></label>' +
       '</div>' +
       '<div class="hint" style="margin-top:8px">لو العميل جديد، اكتب اسمه وهيتعمل بكود لوحده وقت الحفظ.</div>' +
@@ -1553,6 +1567,7 @@ function viewOrder(id) {
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
       '<button class="btn" data-act="wa-slip" data-id="' + o.id + '">واتساب العميل</button>' +
       '<button class="btn" data-act="dep-edit" data-id="' + o.id + '">العربون</button>' +
+      '<button class="btn" data-act="mizan-edit" data-id="' + o.id + '">رقم الميزان' + (mizanOf(o) ? ': ' + esc(mizanOf(o)) : '') + '</button>' +
       (finished ? '' :
         (o.stopped
           ? '<button class="btn gold" data-act="order-stop" data-id="' + o.id + '">تشغيل الطلبية</button>'
@@ -1572,6 +1587,7 @@ function viewOrder(id) {
       : '') +
     (unpricedCount(o) ? '<div class="note">في ' + unpricedCount(o) + ' سطر بدون سعر (مستورد من الميزان) — الإجمالي فوق مش شاملهم.</div>' : '') +
     (!o.customerId ? '<div class="note gold-note">طلبية مستوردة من الميزان بدون سجل عميل — مفيش عميل متسجل عليها.</div>' : '') +
+    (mizanOf(o) ? '<div class="note">رقم الميزان: <b class="mono">' + esc(mizanOf(o)) + '</b> — ابحث بيه في الطلبيات زي ما هو أو من غير الأصفار.</div>' : '') +
     (o.rush ? '<div class="note rush-note">طلبية مستعجلة — بتظهر أول الطابور وباللون الأحمر.</div>' : '') +
     '<div class="money-strip">' +
       '<div><b>' + money(total) + '</b><span>الإجمالي</span></div>' +
@@ -2237,20 +2253,22 @@ function viewCustomers() {
 
 function viewItems() {
   var rows = db.items.map(function (i) {
-    return '<a class="orow" data-row="' + esc((i.name + ' ' + i.code).toLowerCase()) + '" href="#" data-act="item-edit" data-id="' + i.id + '">' +
-      '<span class="orow-no">' + esc(i.code) + '</span>' +
-      '<span class="orow-main"><b>' + esc(i.name) + '</b><i>' + (i.sym ? 'رمز ' + esc(i.sym) + ' · ' : '') + ((i.plan && i.plan.length) ? i.plan.length + ' مرحلة' : 'بدون مراحل') + '</i></span>' +
+    return '<a class="orow" data-row="' + esc((i.name + ' ' + (i.code || '') + ' ' + (i.sym || '')).toLowerCase()) + '" href="#" data-act="item-edit" data-id="' + i.id + '">' +
+      '<span class="orow-no">' + esc(i.code || '') + (i.sym ? '<i class="mz">' + esc(i.sym) + '</i>' : '') + '</span>' +
+      '<span class="orow-main"><b>' + esc(i.name) + '</b><i>' + (i.code ? 'كود ' + esc(i.code) + ' · ' : '') + (i.sym ? 'رمز ' + esc(i.sym) + ' · ' : '') + ((i.plan && i.plan.length) ? i.plan.length + ' مرحلة' : 'بدون مراحل') + '</i></span>' +
       '<span class="orow-side">' + (i.price ? '<b class="num">' + money(i.price) + '</b>' : '<span class="muted">سعر مفتوح</span>') + '</span></a>';
   }).join('');
   return dataTabsHTML() +
     '<div class="page-head"><div><h1>الأصناف</h1><div class="sub">' + db.items.length + ' صنف — السعر بيتكتب في السطر</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-items">تصدير</button></div>' +
-    '<div class="searchbox"><input id="item-q" placeholder="دور بالاسم أو الكود" data-act="item-search"></div>' +
+    '<div class="searchbox"><input id="item-q" placeholder="دور بالاسم أو الكود أو الرمز" data-act="item-search"></div>' +
     '<div class="olist" id="item-body">' + rows + '</div>' +
     '<div class="sec"><h2>صنف جديد</h2></div>' +
     '<div class="card"><div class="card-body">' +
       '<div class="entry-grid">' +
         '<label class="fld wide"><span>الاسم</span><input id="ni-name" placeholder="اسم الصنف"></label>' +
+        '<label class="fld"><span>كود الصنف</span><input id="ni-code" dir="ltr" placeholder="كود الميزان (لو موجود)"></label>' +
+        '<label class="fld"><span>الرمز</span><input id="ni-sym" dir="ltr" placeholder="مثال: T"></label>' +
         '<label class="fld"><span>الوحدة</span><input id="ni-unit" placeholder="متر / رول / كجم"></label>' +
         '<label class="fld"><span>سعر افتراضي (اختياري)</span><input id="ni-price" type="number" step="any" min="0" inputmode="decimal"></label>' +
         '<label class="fld"><span>نوع الشغل</span><select id="ni-type">' + typeOptions(null) + '</select></label>' +
@@ -2440,7 +2458,8 @@ function printCopy(o, c, tag) {
   var rows = o.lines.map(function (l, i) {
     return '<tr>' +
       '<td data-l="#">' + (i + 1) + '</td>' +
-      '<td data-l="الصنف">' + esc(l.itemName) + '</td>' +
+      '<td data-l="الصنف">' + esc(l.itemName) +
+        ((l.itemCode || l.sym) ? '<span class="pitcode">' + (l.itemCode ? 'كود ' + esc(l.itemCode) : '') + (l.itemCode && l.sym ? ' · ' : '') + (l.sym ? 'رمز ' + esc(l.sym) : '') + '</span>' : '') + '</td>' +
       '<td class="num" data-l="الرمز">' + esc(l.sym || '') + '</td>' +
       '<td class="num" data-l="رقم الصنف">' + esc(l.serial || '') + '</td>' +
       '<td data-l="الوصف">' + esc(l.desc || '') + '</td>' +
@@ -2459,7 +2478,9 @@ function printCopy(o, c, tag) {
       '<div class="phead-shop"><div class="shop">' + esc(db.settings.shop) + '</div>' +
         '<div class="sub">فرع ' + esc(db.settings.branch) + (db.settings.phone ? ' · ت: ' + esc(db.settings.phone) : '') + '</div></div>' +
       '<div class="phead-qr">' + qrSVG(statusURL(o), 2) + '<span>امسح لحالة الطلبية</span></div>' +
-      '<div class="no"><div>طلب رقم <b>' + o.no + '</b></div><div>التاريخ: ' + dmy(o.date) + '</div></div>' +
+      '<div class="no"><div>طلب رقم <b>' + o.no + '</b></div>' +
+        (mizanOf(o) ? '<div>رقم الميزان: <b>' + esc(mizanOf(o)) + '</b></div>' : '') +
+        '<div>التاريخ: ' + dmy(o.date) + '</div></div>' +
     '</div>' +
     '<div class="pmeta">' +
       '<div>العميل: <b>' + esc(c.name) + '</b></div><div>الكود: ' + esc(c.code) + '</div>' +
@@ -2493,7 +2514,9 @@ function viewDoc(no) {
         '<div class="docno"><b>مستند ' + d.no + '</b><span>' + dmyhm(d.at) + '</span></div></div>' +
       '<table class="tbl doctbl"><tbody>' +
         '<tr><th>الطلبية</th><td class="mono">' + esc(d.orderNo) + '</td><th>العميل</th><td>' + esc(c.name) + (c.code ? ' <span class="mono">(' + esc(c.code) + ')</span>' : '') + '</td></tr>' +
-        '<tr><th>الصنف</th><td>' + esc(d.itemName) + '</td><th>رقم الصنف</th><td class="mono">' + esc(d.serial || '') + '</td></tr>' +
+        '<tr><th>الصنف</th><td>' + esc(d.itemName) +
+          ((line && (line.itemCode || line.sym)) ? ' <span class="mono">(' + (line.itemCode ? 'كود ' + esc(line.itemCode) : '') + (line.itemCode && line.sym ? ' · ' : '') + (line.sym ? 'رمز ' + esc(line.sym) : '') + ')</span>' : '') +
+          '</td><th>رقم الصنف</th><td class="mono">' + esc(d.serial || '') + '</td></tr>' +
         '<tr><th>المرحلة</th><td>' + esc(stageName(d.stage)) + '</td><th>الكمية</th><td class="num">' + money(d.qty) + '</td></tr>' +
         '<tr><th>بواسطة</th><td>' + esc(d.by) + '</td><th>التاريخ</th><td>' + dmyhm(d.at) + '</td></tr>' +
         (line && line.desc ? '<tr><th>الوصف</th><td colspan="3">' + esc(line.desc) + '</td></tr>' : '') +
@@ -2622,7 +2645,8 @@ function editItemModal(id) {
     '<div class="entry-grid"><label class="fld wide"><span>الاسم</span><input id="ei-name" value="' + esc(it.name) + '"></label>' +
     '<label class="fld"><span>الوحدة</span><input id="ei-unit" value="' + esc(it.unit || '') + '"></label>' +
     '<label class="fld"><span>سعر افتراضي</span><input id="ei-price" type="number" step="any" value="' + (it.price == null ? '' : esc(it.price)) + '"></label>' +
-    '<label class="fld"><span>الرمز</span><input id="ei-sym" value="' + esc(it.sym || '') + '"></label>' +
+    '<label class="fld"><span>كود الصنف</span><input id="ei-code" dir="ltr" placeholder="كود الميزان" value="' + esc(it.code || '') + '"></label>' +
+    '<label class="fld"><span>الرمز</span><input id="ei-sym" dir="ltr" value="' + esc(it.sym || '') + '"></label>' +
     '<label class="fld wide"><span>خطة المراحل (أسماء المراحل بالترتيب، فاضية = بدون مراحل)</span><input id="ei-plan" value="' + esc((it.plan || []).map(stageName).join(', ')) + '"></label></div>',
     '<button class="btn primary" data-act="item-save" data-id="' + it.id + '">حفظ</button>' +
     '<button class="btn" data-act="modal-close">إلغاء</button>');
@@ -2667,6 +2691,9 @@ var itemPickIndex = -1;
 function itemScore(it, q) {
   var code = String(it.code || '').toLowerCase();
   var name = String(it.name || '').toLowerCase();
+  var sym = String(it.sym || '').toLowerCase();
+  if (sym && sym === q) return 0.5;
+  if (sym && sym.indexOf(q) === 0) return 2.5;
   if (code === q) return 0;
   if (name === q) return 1;
   if (code.indexOf(q) === 0) return 2;
@@ -2836,7 +2863,7 @@ function clearLineForm() {
 }
 function syncDraftHeader() {
   if (!draft) return;
-  ['d-customer|customerText', 'd-date|date', 'd-deposit|deposit', 'd-note|note'].forEach(function (p) {
+  ['d-customer|customerText', 'd-date|date', 'd-deposit|deposit', 'd-note|note', 'd-mizan|mizanNo'].forEach(function (p) {
     var parts = p.split('|'), el = document.getElementById(parts[0]);
     if (el) draft[parts[1]] = el.value;
   });
@@ -2873,7 +2900,7 @@ function handleAct(act, el, ev) {
       if (!c) { c = { id: uid('c-'), code: nextCustomerCode(), name: text, phone: '', note: '' }; db.customers.push(c); }
       var o = {
         id: uid('o-'), no: nextOrderNo(), date: draft.date || todayISO(), customerId: c.id,
-        note: draft.note || '', deposit: num(draft.deposit), stopped: false,
+        note: draft.note || '', deposit: num(draft.deposit), mizanNo: String(draft.mizanNo || '').trim(), stopped: false,
         rush: !!draft.rush, pub: pubTok(),
         createdBy: userName(), createdAt: Date.now(), lines: draft.lines,
         events: [{ at: Date.now(), by: userName(), text: 'فتح الطلبية' }]
@@ -3158,6 +3185,24 @@ function handleAct(act, el, ev) {
       break;
     }
 
+    case 'mizan-edit': {
+      var om = byId(db.orders, id); if (!om) return;
+      openModal('رقم الميزان — طلبية ' + om.no,
+        '<div class="entry-grid"><label class="fld wide"><span>رقم الميزان (القديم)</span>' +
+        '<input id="mz-val" dir="ltr" inputmode="numeric" placeholder="مثال: 00039591" value="' + esc(mizanOf(om)) + '"></label></div>' +
+        '<div class="hint" style="margin-top:8px">بيتطبع على الإيصال، والبحث في الطلبيات بيقبله بالصفر أو من غيره.</div>',
+        '<button class="btn primary" data-act="mizan-save" data-id="' + om.id + '">حفظ</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'mizan-save': {
+      var om2 = byId(db.orders, id); if (!om2) return;
+      var mv = String(val('mz-val') || '').replace(/[^0-9]/g, '');
+      audit(om2, 'رقم الميزان: ' + (mizanOf(om2) || '—') + ' ← ' + (mv || '—'));
+      om2.mizanNo = mv; save(); closeModal(); render();
+      toast(mv ? 'اتحفظ رقم الميزان ' + mv : 'اتشال رقم الميزان');
+      break;
+    }
     case 'dep-edit': {
       var od = byId(db.orders, id); if (!od) return;
       openModal('العربون — طلبية ' + od.no,
@@ -3370,7 +3415,7 @@ function handleAct(act, el, ev) {
       var inn = val('ni-name').trim();
       if (!inn) { var ei = document.getElementById('ni-err'); if (ei) ei.textContent = 'اكتب الاسم'; return; }
       var pv = val('ni-price');
-      db.items.push({ id: uid('i-'), code: String(db.items.length + 200), name: inn, unit: val('ni-unit'), price: pv === '' ? null : num(pv), jobTypeId: val('ni-type') });
+      db.items.push({ id: uid('i-'), code: String(val('ni-code') || '').trim(), sym: String(val('ni-sym') || '').trim(), name: inn, unit: val('ni-unit'), price: pv === '' ? null : num(pv), jobTypeId: val('ni-type') });
       save(); render(); toast('اتضاف الصنف'); break;
     }
     case 'item-edit': editItemModal(id); break;
@@ -3379,6 +3424,7 @@ function handleAct(act, el, ev) {
       ii.name = val('ei-name'); ii.unit = val('ei-unit');
       var p2 = val('ei-price'); ii.price = p2 === '' ? null : num(p2);
       ii.sym = val('ei-sym').trim();
+      ii.code = String(val('ei-code') || '').trim();
       var planTxt = val('ei-plan');
       var keys = [];
       planTxt.split(/[,،]/).forEach(function (part) {
@@ -3831,7 +3877,26 @@ document.addEventListener('input', function (ev) {
       if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); }
     }, 350);
   }
-  else if (act === 'item-search') hide('#item-body');
+  else if (act === 'item-search') {
+    var iq = String(el.value || '').trim().toLowerCase();
+    var ibox = document.getElementById('item-body');
+    if (!ibox) return;
+    var irows = ibox.querySelectorAll('[data-row]'), ishown = 0;
+    for (var i3 = 0; i3 < irows.length; i3++) {
+      var ihit = !iq || irows[i3].getAttribute('data-row').indexOf(iq) >= 0;
+      irows[i3].style.display = ihit ? '' : 'none';
+      if (ihit) ishown++;
+    }
+    ibox.style.display = ishown ? '' : 'none';
+    var iold = document.getElementById('item-none');
+    if (iold) iold.parentNode.removeChild(iold);
+    if (!ishown) {
+      var idiv = document.createElement('div');
+      idiv.id = 'item-none'; idiv.className = 'empty';
+      idiv.textContent = 'مفيش صنف بالكود أو الاسم ده';
+      ibox.parentNode.insertBefore(idiv, ibox.nextSibling);
+    }
+  }
   else if (act === 'board-search') {
     boardFilter.q = el.value;
     clearTimeout(el._t);
