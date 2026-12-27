@@ -611,6 +611,10 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .sugg-row i{font-style:normal;font-size:12px;color:var(--muted)}
 .sugg-row:active{background:var(--brand-soft)}
 
+/* ---------------- سطور مستوردة بدون سعر ---------------- */
+.unpriced{color:#b3261e;font-weight:600;font-size:12px}
+.note.gold-note{background:var(--gold-soft);color:#6c4d11;border-color:#e8d9b5}
+
 </style>
 </head>
 <body>
@@ -3295,7 +3299,9 @@ function orderLines() {
   db.orders.forEach(function (o) { o.lines.forEach(function (l) { out.push({ order: o, line: l }); }); });
   return out;
 }
-function orderTotal(o) { var t = 0; o.lines.forEach(function (l) { t += num(l.qty) * num(l.price); }); return t; }
+function orderTotal(o) { var t = 0; o.lines.forEach(function (l) { if (l.price == null) return; t += num(l.qty) * num(l.price); }); return t; }
+function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.price == null) n++; }); return n; }
+function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
 function currentStage(l) { if (l.done || !l.plan || !l.plan.length) return null; return l.plan[l.stageIdx] || null; }
 function stageCounts() {
@@ -3323,7 +3329,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2030';
+var BUILD_STAMP = 'v2026-12-27-2120';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3469,6 +3475,7 @@ function slipText(o) {
   var c = cust(o.customerId);
   var total = orderTotal(o), dep = num(o.deposit);
   var lines = o.lines.map(function (l, i) {
+    if (l.price == null) return (i + 1) + '. ' + l.itemName + ' — ' + money(l.qty);
     return (i + 1) + '. ' + l.itemName + ' — ' + money(l.qty) + ' × ' + money(l.price) + ' = ' + money(num(l.qty) * num(l.price));
   }).join('\n');
   var ready = o.lines.length && o.lines.every(function (l) { return l.done; });
@@ -3942,8 +3949,8 @@ function linesListHTML(lines, opts) {
       '<td class="num">' + esc(l.sym || '') + '</td>' +
       '<td class="num">' + esc(l.serial || '') + '</td>' +
       '<td class="num">' + money(l.qty) + '</td>' +
-      '<td class="num">' + money(l.price) + '</td>' +
-      '<td class="num"><b>' + money(num(l.qty) * num(l.price)) + '</b></td>' +
+      '<td class="num">' + (l.price == null ? '<span class="unpriced">بدون سعر</span>' : money(l.price)) + '</td>' +
+      '<td class="num"><b>' + (lineTotal(l) == null ? '<span class="unpriced">—</span>' : money(lineTotal(l))) + '</b></td>' +
       '<td>' + esc(l.designer || '—') + '</td>' +
       '<td class="plan-cell">' + plan + '</td>' +
       '<td class="actions">' +
@@ -4048,7 +4055,7 @@ function viewOrder(id) {
 
   return '' +
     '<div class="page-head"><div><h1>طلبية ' + o.no + '</h1>' +
-      '<div class="sub">' + dmy(o.date) + ' · ' + esc(c.name) + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div>' +
+      '<div class="sub">' + (o.date ? dmy(o.date) + ' · ' : '') + (o.customerId ? esc(c.name) + (c.phone ? ' · ' + esc(c.phone) : '') : '<span class="badge gold">مستورد — بدون عميل</span>') + '</div></div>' +
       '<div class="grow"></div>' + orderState(o) + '</div>' +
     '<div class="actionbar">' +
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
@@ -4060,6 +4067,8 @@ function viewOrder(id) {
         (o.stopped ? 'تشغيل الطلبية' : 'وقف الطلبية') + '</button>' +
     '</div>' +
     (o.stopped ? '<div class="note red">الطلبية موقوفة — مش بتظهر في طابور المراحل.</div>' : '') +
+    (unpricedCount(o) ? '<div class="note">في ' + unpricedCount(o) + ' سطر بدون سعر (مستورد من الميزان) — الإجمالي فوق مش شاملهم.</div>' : '') +
+    (!o.customerId ? '<div class="note gold-note">طلبية مستوردة من الميزان بدون سجل عميل — مفيش عميل متسجل عليها.</div>' : '') +
     (o.rush ? '<div class="note rush-note">طلبية مستعجلة — بتظهر أول الطابور وباللون الأحمر.</div>' : '') +
     '<div class="money-strip">' +
       '<div><b>' + money(total) + '</b><span>الإجمالي</span></div>' +
@@ -4722,8 +4731,8 @@ function printCopy(o, c, tag) {
       '<td class="num" data-l="رقم الصنف">' + esc(l.serial || '') + '</td>' +
       '<td data-l="الوصف">' + esc(l.desc || '') + '</td>' +
       '<td class="num" data-l="الكمية">' + money(l.qty) + '</td>' +
-      '<td class="num" data-l="السعر">' + money(l.price) + '</td>' +
-      '<td class="num" data-l="الإجمالي">' + money(num(l.qty) * num(l.price)) + '</td>' +
+      '<td class="num" data-l="السعر">' + (l.price == null ? 'بدون سعر' : money(l.price)) + '</td>' +
+      '<td class="num" data-l="الإجمالي">' + (lineTotal(l) == null ? '—' : money(lineTotal(l))) + '</td>' +
       '<td data-l="المصمم">' + esc(l.designer || '') + '</td>' +
       '<td data-l="المستخدم">' + esc(o.createdBy || '') + '</td>' +
       '<td data-l="ملاحظات">' + esc(l.note || '') + '</td>' +
