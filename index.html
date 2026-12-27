@@ -3127,7 +3127,7 @@ function seed() {
   };
 }
 
-var ITEMS_VERSION = 3;
+var ITEMS_VERSION = 4;
 function refreshItems(d) {
   var master = seedItems();
   var byCode = {};
@@ -3144,7 +3144,7 @@ function refreshItems(d) {
       unit: (cur && cur.unit) || '',
       price: (cur && !blank(cur.price)) ? cur.price : m.price,
       sym: (cur && !blank(cur.sym)) ? cur.sym : m.sym,
-      plan: (cur && cur.plan && cur.plan.length) ? cur.plan.slice() : m.plan.slice(),
+      plan: ((cur && cur.plan && cur.plan.length) ? cur.plan.slice() : m.plan.slice()).filter(function (k) { return k !== 'receive'; }),
       jobTypeId: (cur && cur.jobTypeId) || ''
     };
   });
@@ -3160,12 +3160,7 @@ function migrate(d) {
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
-  if (!d.settings.sync) d.settings.sync = { url: DEFAULT_SYNC.url, key: DEFAULT_SYNC.key };
-  // one-time: devices that were already syncing are stopped until Yassa decides on protection
-  if (d.settings.sync.url && !d.settings.syncPaused) {
-    d.settings.sync.url = '';
-    d.settings.syncPaused = true;
-  }
+  if (!d.settings.sync) d.settings.sync = { url: '', key: '' };
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
   if (!d.settings.nextItemSerial) d.settings.nextItemSerial = 25420;
   (d.team || []).forEach(function (u) {
