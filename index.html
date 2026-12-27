@@ -3329,7 +3329,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2120';
+var BUILD_STAMP = 'v2026-12-27-2130';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3768,9 +3768,9 @@ function val(id) { var el = document.getElementById(id); return el ? String(el.v
 function viewHome() {
   var open = openLinesView();
   var today = db.orders.filter(function (o) { return o.date === todayISO(); });
-  var stopped = db.orders.filter(function (o) { return o.stopped; });
+  var stopped = db.orders.filter(function (o) { return o.stopped && !isImported(o); });
   var due = 0;
-  db.orders.forEach(function (o) { if (!o.stopped) due += Math.max(0, orderTotal(o) - num(o.deposit)); });
+  db.orders.forEach(function (o) { if (!o.stopped && !isImported(o)) due += Math.max(0, orderTotal(o) - num(o.deposit)); });
   var counts = stageCounts();
   var stageRows = STAGES.map(function (s) {
     var n = counts[s.key] || 0;
@@ -3779,7 +3779,7 @@ function viewHome() {
       '<span class="srow-n">' + n + '</span>' +
       '<span class="srow-go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
   }).join('');
-  var recent = db.orders.slice().sort(function (a, b) { return b.no - a.no; }).slice(0, 5);
+  var recent = db.orders.filter(function (o) { return !isImported(o); }).sort(function (a, b) { return b.no - a.no; }).slice(0, 5);
   var rows = recent.map(function (o) {
     var c = cust(o.customerId);
     var rem = Math.max(0, orderTotal(o) - num(o.deposit));
@@ -3818,7 +3818,8 @@ function orderState(o) {
 }
 
 /* -------------------------------- الطلبيات ------------------------------- */
-var ordersFilter = { q: '', state: 'all' };
+var ordersFilter = { q: '', state: 'all', imp: 'real' };
+function isImported(o) { return (String(o.id || '').indexOf('o-imp-') === 0) || o.createdBy === 'استيراد'; }
 
 function mineOnly(o) {
   if (isManager()) return true;
@@ -3826,7 +3827,10 @@ function mineOnly(o) {
   return true;
 }
 function viewOrders() {
-  var list = db.orders.filter(mineOnly).sort(function (a, b) { return b.no - a.no; });
+  var all = db.orders.filter(mineOnly);
+  var realN = 0, impN = 0;
+  all.forEach(function (o) { if (isImported(o)) impN++; else realN++; });
+  var list = all.sort(function (a, b) { return b.no - a.no; });
   var rows = list.map(function (o) {
     var c = cust(o.customerId);
     var total = orderTotal(o);
@@ -3838,6 +3842,8 @@ function viewOrders() {
       (ordersFilter.state === 'done' && openN === 0) ||
       (ordersFilter.state === 'stopped' && o.stopped);
     if (ordersFilter.q && hay.indexOf(ordersFilter.q.toLowerCase()) < 0) show = false;
+    if (ordersFilter.imp === 'real' && isImported(o)) show = false;
+    if (ordersFilter.imp === 'imp' && !isImported(o)) show = false;
     return '<a class="orow' + (o.rush ? ' rush' : '') + '" data-row="' + esc(hay) + '" href="#/order/' + o.id + '" style="' + (show ? '' : 'display:none') + '">' +
       '<span class="orow-no">' + o.no + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
@@ -3846,12 +3852,18 @@ function viewOrders() {
         (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '<i class="paid">مدفوع</i>') + '</span></a>';
   }).join('');
   return '' +
-    '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' + list.length + ' طلبية' + (isManager() ? '' : ' فيها شغلك') + '</div></div>' +
+    '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' + realN + ' طلبية' + (isManager() ? '' : ' فيها شغلك') + (impN ? ' · ' + impN + ' مستوردة من الميزان في تاب لوحدها' : '') + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
     '<div class="filters">' +
       ['all:الكل', 'open:شغّالة', 'done:خلصت', 'stopped:موقوفة'].map(function (x) {
         var k = x.split(':')[0], t = x.split(':')[1];
         return '<button class="chip ' + (ordersFilter.state === k ? 'on' : '') + '" data-act="orders-filter" data-id="' + k + '">' + t + '</button>';
+      }).join('') +
+    '</div>' +
+    '<div class="filters">' +
+      ['real:طلبيات المحل (' + realN + ')', 'imp:مستورد من الميزان (' + impN + ')', 'all:الكل'].map(function (x) {
+        var k = x.split(':')[0], t = x.slice(k.length + 1);
+        return '<button class="chip ' + (ordersFilter.imp === k ? 'on' : '') + '" data-act="orders-imp" data-id="' + k + '">' + esc(t) + '</button>';
       }).join('') +
     '</div>' +
     '<div class="searchbox"><input id="orders-q" placeholder="رقم الطلبية أو اسم العميل أو الموبايل" value="' + esc(ordersFilter.q) + '" data-act="orders-search"></div>' +
@@ -5104,6 +5116,7 @@ function handleAct(act, el, ev) {
     case 'modal-backdrop': if (ev.target === el) closeModal(); break;
 
     case 'orders-filter': ordersFilter.state = id; render(); break;
+    case 'orders-imp': ordersFilter.imp = id; render(); break;
 
     case 'draft-add-line': {
       syncDraftHeader();
