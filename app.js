@@ -568,7 +568,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2670';
+var BUILD_STAMP = 'v2026-12-27-2680';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1575,7 +1575,7 @@ function viewOrder(id) {
     '<div class="actionbar">' +
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
       '<button class="btn" data-act="wa-slip" data-id="' + o.id + '">واتساب العميل</button>' +
-      '<button class="btn" data-act="dep-edit" data-id="' + o.id + '">العربون</button>' +
+      '<button class="btn" data-act="dep-edit" data-id="' + o.id + '">العربون / المدفوع</button>' +
       '<button class="btn" data-act="mizan-edit" data-id="' + o.id + '">رقم الميزان' + (mizanOf(o) ? ': ' + esc(mizanOf(o)) : '') + '</button>' +
       (finished ? '' :
         (o.stopped
@@ -2748,6 +2748,40 @@ function planModal(lineId) {
     '<button class="btn primary" data-act="modal-close">تم</button>');
 }
 
+function paymentsModal(id) {
+  var od = byId(db.orders, id); if (!od) return;
+      var paid = num(od.deposit), tot = orderTotal(od);
+      var pays = (od.payments || []);
+      var payRows = pays.map(function (py, i) {
+        return '<div class="srow"><span class="srow-name">' + dmyhm(py.at) + ' · ' + esc(py.by || '') +
+          (py.note ? '<i>' + esc(py.note) + '</i>' : '') + '</span>' +
+          '<b>' + money(py.amount) + '</b>' +
+          (isManager() ? '<button class="mini danger" data-act="pay-del" data-id="' + od.id + '" data-sub="' + i + '">×</button>' : '') + '</div>';
+      }).join('');
+      openModal('العربون / المدفوع — طلبية ' + od.no,
+        '<div class="money-strip" style="margin-bottom:12px">' +
+          '<div><b>' + money(tot) + '</b><span>الإجمالي</span></div>' +
+          '<div><b>' + money(paid) + '</b><span>المدفوع</span></div>' +
+          '<div><b>' + money(Math.max(0, tot - paid)) + '</b><span>الباقي</span></div>' +
+        '</div>' +
+        '<div class="sec" style="margin:0 0 8px"><h2>تحصيل جديد</h2></div>' +
+        '<div class="entry-grid">' +
+          '<label class="fld"><span>المبلغ</span><input id="pay-val" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>' +
+          '<label class="fld"><span>ملاحظة</span><input id="pay-note" placeholder="كاش / فيزا / تحويل"></label>' +
+        '</div>' +
+        '<div class="entry-foot" style="margin-top:8px">' +
+          '<button class="btn primary" data-act="pay-add" data-id="' + od.id + '">تحصيل</button>' +
+          '<span class="hint">بيتضاف على المدفوع، والباقي بيتحسب لوحده.</span>' +
+        '</div>' +
+        '<div class="sec" style="margin:16px 0 8px"><h2>الدفعات</h2><span class="sec-sub">' + (pays.length || 'مفيش دفعات مسجلة') + '</span></div>' +
+        '<div class="stage-settings">' + (payRows || '<div class="empty">' + (paid ? 'المدفوع ' + money(paid) + ' مسجل قبل كده من غير تفصيل' : 'مفيش دفعات لسه') + '</div>') + '</div>' +
+        '<div class="sec" style="margin:16px 0 8px"><h2>تصحيح المدفوع كله</h2></div>' +
+        '<div class="entry-grid"><label class="fld wide"><span>إجمالي المدفوع</span>' +
+        '<input id="dep-val" type="number" step="any" min="0" inputmode="decimal" value="' + paid + '"></label></div>',
+        '<button class="btn" data-act="dep-save" data-id="' + od.id + '">حفظ التصحيح</button>' +
+        '<button class="btn" data-act="modal-close">إغلاق</button>');
+}
+
 function editCustomerModal(id) {
   var c = byId(db.customers, id); if (!c) return;
   if (!c.prices) c.prices = [];
@@ -3341,14 +3375,29 @@ function handleAct(act, el, ev) {
       toast(mv ? 'اتحفظ رقم الميزان ' + mv : 'اتشال رقم الميزان');
       break;
     }
-    case 'dep-edit': {
-      var od = byId(db.orders, id); if (!od) return;
-      openModal('العربون — طلبية ' + od.no,
-        '<div class="entry-grid"><label class="fld wide"><span>المدفوع من العميل</span>' +
-        '<input id="dep-val" type="number" step="any" min="0" inputmode="decimal" value="' + num(od.deposit) + '"></label></div>' +
-        '<div class="hint" style="margin-top:8px">الإجمالي ' + money(orderTotal(od)) + ' — الباقي هيتحسب لوحده.</div>',
-        '<button class="btn primary" data-act="dep-save" data-id="' + od.id + '">حفظ</button>' +
-        '<button class="btn" data-act="modal-close">إلغاء</button>');
+    case 'dep-edit': paymentsModal(id); break;
+    case 'pay-add': {
+      var op1 = byId(db.orders, id); if (!op1) return;
+      var amt = num(val('pay-val'));
+      if (amt <= 0) { toast('اكتب مبلغ أكبر من صفر'); return; }
+      if (!op1.payments) op1.payments = [];
+      op1.payments.push({ at: Date.now(), amount: amt, by: userName(), note: val('pay-note').trim() });
+      op1.deposit = num(op1.deposit) + amt;
+      audit(op1, 'تحصيل ' + money(amt) + (val('pay-note').trim() ? ' — ' + val('pay-note').trim() : '') + ' · المدفوع بقى ' + money(op1.deposit));
+      save(); closeModal(); render();
+      toast('اتحصل ' + money(amt) + ' — الباقي ' + money(Math.max(0, orderTotal(op1) - num(op1.deposit))));
+      break;
+    }
+    case 'pay-del': {
+      if (!isManager()) { toast('الحذف للمدير بس'); return; }
+      var op2 = byId(db.orders, id); if (!op2 || !op2.payments) return;
+      var idx = num(sub);
+      var py = op2.payments[idx]; if (!py) return;
+      op2.payments.splice(idx, 1);
+      op2.deposit = Math.max(0, num(op2.deposit) - num(py.amount));
+      audit(op2, 'شيل دفعة ' + money(py.amount) + ' · المدفوع بقى ' + money(op2.deposit));
+      save(); render(); toast('اتشالت الدفعة');
+      paymentsModal(id);
       break;
     }
     case 'dep-save': {
