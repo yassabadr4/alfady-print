@@ -3605,7 +3605,7 @@ function viewOrders() {
         (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '<i class="paid">مدفوع</i>') + '</span></a>';
   }).join('');
   return '' +
-    '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' + db.orders.length + ' طلبية</div></div>' +
+    '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' + list.length + ' طلبية' + (isManager() ? '' : ' فيها شغلك') + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
     '<div class="filters">' +
       ['all:الكل', 'open:شغّالة', 'done:خلصت', 'stopped:موقوفة'].map(function (x) {
