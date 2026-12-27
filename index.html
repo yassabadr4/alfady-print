@@ -2999,7 +2999,7 @@ var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
-var SYNC_URL = 'https://script.google.com/macros/s/AKfycbyeVVQ0HGRxZXet6wPNLED1XsjlgtVr6bUODLF9nRTD-BNkpXeB2jiV1IG1_5XrKp2B/exec';
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycbw9OcvgHmW0uof5AqSQxtHjlM_jUrbAno1rUpEa918jUMgyiZHwpx6oNkNO-aaL2HnT/exec';
 var TOKEN_KEY = 'alfady.token';
 var auth = { token: '', user: null, accounts: -1 };
 function api(action, extra) {
@@ -3315,7 +3315,7 @@ function viewAs() {
   if (a && a.role === 'print') return 'all';
   return db.settings.viewAs || 'all';
 }
-var BUILD_STAMP = 'v2026-12-27-2000';
+var BUILD_STAMP = 'v2026-12-27-2010';
 function loginHTML(err) {
   var setup = (auth.accounts === 0) || authShowSetup;
   var busy = !!authBusy;
@@ -3499,17 +3499,55 @@ function waLink(o, customText) {
 var pushTimer = null;
 var pushErr = '';
 function syncNote(msg) { var el = document.getElementById('sync-status'); if (el) el.textContent = msg; }
+var syncSnap = null;
+var lastPushBytes = 0;
+function snapParts() {
+  return JSON.stringify({
+    customers: db.customers, items: db.items, team: db.team, settings: db.settings,
+    departments: db.departments, jobTypes: db.jobTypes
+  });
+}
+function snapSet() {
+  var m = {}, n = {};
+  (db.orders || []).forEach(function (o) { m[o.id] = JSON.stringify(o); });
+  (db.notifications || []).forEach(function (x) { n[x.id] = 1; });
+  syncSnap = { base: snapParts(), orders: m, notif: n };
+}
 function pushNow() {
   if (!auth.token) return;
-  api('save', { db: db }).then(function (r) {
-    if (r && r.ok) { pushErr = ''; syncNote('محفوظ على السيرفر · ' + new Date().toLocaleTimeString('ar-EG')); }
-    else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
+  if (!syncSnap) snapSet();
+  var baseNow = snapParts();
+  if (baseNow !== syncSnap.base) {
+    api('save', { db: db }).then(function (r) {
+      if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ كله · ' + new Date().toLocaleTimeString('ar-EG')); }
+      else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
+    }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
+    return;
+  }
+  var upsert = [], del = [], notif = [], nowIds = {};
+  (db.orders || []).forEach(function (o) {
+    nowIds[o.id] = 1;
+    var j = JSON.stringify(o);
+    if (syncSnap.orders[o.id] !== j) upsert.push(o);
+  });
+  Object.keys(syncSnap.orders).forEach(function (id) { if (!nowIds[id]) del.push(id); });
+  (db.notifications || []).forEach(function (x) { if (!syncSnap.notif[x.id]) notif.push(x); });
+  if (!upsert.length && !del.length && !notif.length) { syncNote('مفيش تغييرات'); return; }
+  var payload = { upsert: upsert, del: del, notif: notif };
+  var bytes = JSON.stringify(payload).length;
+  lastPushBytes = bytes;
+  try { window.__lastPushBytes = bytes; } catch (e) {}
+  api('saveOrders', payload).then(function (r) {
+    if (r && r.ok) {
+      pushErr = ''; snapSet();
+      syncNote('محفوظ · ' + bytes + ' بايت · ' + new Date().toLocaleTimeString('ar-EG'));
+    } else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
   }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
 }
 function pullNow(then) {
   if (!auth.token) { if (then) then(); return; }
   api('pull').then(function (res) {
-    if (res && res.ok && res.db && res.db.orders) { db = migrate(res.db); saveLocal(); render(); }
+    if (res && res.ok && res.db && res.db.orders) { db = migrate(res.db); saveLocal(); snapSet(); render(); }
     syncNote('متزامن · ' + new Date().toLocaleTimeString('ar-EG'));
     if (then) then();
   }).catch(function (e) { syncNote('تعذر السحب: ' + e.message); if (then) then(); });
