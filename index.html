@@ -2828,6 +2828,8 @@ var ITEM_SEED = [
 ];
 
 var KEY = 'alfady.v3';
+/* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
+var DEFAULT_SYNC = { url: '', key: '' };
 var DRAFT_KEY = 'alfady.draft.v3';
 
 /* ------------------------------ أدوات ----------------------------------- */
@@ -3015,6 +3017,7 @@ function migrate(d) {
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
+  if (!d.settings.sync || !d.settings.sync.url) d.settings.sync = { url: DEFAULT_SYNC.url, key: DEFAULT_SYNC.key };
   if (!d.settings.stageOwner) d.settings.stageOwner = {};
   if (!d.settings.nextItemSerial) d.settings.nextItemSerial = 25420;
   d.orders.forEach(function (o) { if (!o.events) o.events = []; });
