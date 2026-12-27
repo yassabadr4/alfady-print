@@ -436,6 +436,17 @@ function migrate(d) {
       syncStageIdx(l);
     });
   });
+  if ((d.settings.importFix || 0) === 2) {
+    var m4 = importFixMaps();
+    var codeSet2 = {};
+    (d.customers || []).forEach(function (c) { var k = String(c.code || '').replace('C-', ''); if (k) codeSet2[k] = c.id; });
+    (d.orders || []).forEach(function (o) {
+      if (String(o.id || '').indexOf('o-imp-') !== 0 || o.customerId) return;
+      var cc2 = String(m4.cust[String(o.no)] || '').replace(/^C-/, '').trim();
+      if (cc2 && codeSet2[cc2]) o.customerId = codeSet2[cc2];
+    });
+    d.settings.importFix = 3;
+  }
   if ((d.settings.importFix || 0) < 2) {
     var m3 = importFixMaps();
     var codeSet = {};
@@ -445,7 +456,7 @@ function migrate(d) {
       var no = String(o.no);
       var dt = m3.dates[no];
       if (dt) { o.date = dt; var ms3 = dateMs(dt); if (ms3) o.createdAt = ms3; }
-      var cc = m3.cust[no];
+      var cc = String(m3.cust[no] || '').replace(/^C-/, '').trim();
       if (cc && codeSet[cc] && !o.customerId) o.customerId = codeSet[cc];
       var rows = m3.plans[no] || [];
       if (!rows.length) return;
@@ -649,7 +660,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2790';
+var BUILD_STAMP = 'v2026-12-27-2810';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -893,12 +904,13 @@ function basePartsOf(d) {
 }
 function snapParts() { return basePartsOf(db); }
 function adoptServerDb(raw) {
-  var need = !raw || !raw.settings || (raw.settings.importFix || 0) < 2;
-  var pre = need ? { base: basePartsOf(raw), orders: {}, notif: {} } : null;
+  var beforeFix = (raw && raw.settings) ? (raw.settings.importFix || 0) : 0;
+  var preBase = basePartsOf(raw);
   db = migrate(raw);
   saveLocal();
-  if (pre) {
-    syncSnap = pre;
+  var afterFix = (db.settings && db.settings.importFix) || 0;
+  if (afterFix !== beforeFix) {
+    syncSnap = { base: preBase, orders: {}, notif: {} };
     clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 1800);
   } else {
