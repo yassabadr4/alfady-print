@@ -2923,8 +2923,20 @@ var KEY = 'alfady.v3';
 /* رابط خادم المزامنة الافتراضي — بيتحط مرة واحدة وقت البناء فيشتغل على كل الأجهزة */
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
-var SYNC_URL = 'https://script.google.com/macros/s/AKfycbzQUaJPoq3GigyrezYPvwUHqxuFRHnYCHdC2oT9zvagPDyO61__aFrkIkiNqSdl_PM/exec';
-var DEFAULT_SYNC = { url: '', key: 'alfady-7f3c9b21e5d84a06' };
+var SYNC_URL = 'https://script.google.com/macros/s/AKfycby7ZHWh1Jt9RWfjXM4AKXNxMnrlBKavJaOOX7BFOrf9gzC9a9T2HH7yYGejE2X98tu3/exec';
+var TOKEN_KEY = 'alfady.token';
+var auth = { token: '', user: null, accounts: -1 };
+function api(action, extra) {
+  var body = { action: action, token: auth.token };
+  if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
+  return fetch(SYNC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  }).then(function (r) { return r.json(); });
+}
+function tokenGet() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+function tokenSet(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
 var DRAFT_KEY = 'alfady.draft.v3';
 
 /* ------------------------------ أدوات ----------------------------------- */
@@ -3164,16 +3176,18 @@ function migrate(d) {
 function load() {
   var raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
-  if (!raw) { db = migrate(seed()); save(); return db; }
-  try { db = JSON.parse(raw); } catch (e) { db = seed(); save(); return db; }
-  if (!db || !db.orders) { db = seed(); save(); return db; }
+  if (raw) { try { db = JSON.parse(raw); } catch (e) { db = null; } }
+  if (!db || !db.orders) db = seed();
   migrate(db);
   return db;
 }
 function saveLocal() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('تعذر الحفظ على الجهاز'); }
 }
-function save() { saveLocal(); if (typeof syncPush === 'function') syncPush(); }
+function save() {
+  saveLocal();
+  if (auth.token) { clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 700); }
+}
 function resetAll() {
   db = seed(); save();
   try { localStorage.removeItem(DRAFT_KEY); } catch (e) {}
@@ -3214,11 +3228,7 @@ function nextSerial() {
   return n;
 }
 function nextCustomerCode() { var n = num(db.settings.nextCustomer) || 101; db.settings.nextCustomer = n + 1; return 'C-' + n; }
-function currentAccount() {
-  var id = db.settings.sessionId;
-  if (!id) return null;
-  return db.team.filter(function (u) { return u.id === id; })[0] || null;
-}
+function currentAccount() { return auth.user; }
 function myRole() { var a = currentAccount(); return a ? a.role : ''; }
 function isManager() { return myRole() === 'manager'; }
 function roleLabel(r) { return r === 'manager' ? 'مدير' : (r === 'print' ? 'طباعة' : 'مصمم'); }
@@ -3230,22 +3240,21 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 function loginHTML(err) {
-  var rows = db.team.map(function (u) {
-    var sel = loginSel === u.id ? ' on' : '';
-    return '<button class="acct' + sel + '" data-act="login-pick" data-id="' + u.id + '">' +
-      '<span class="acct-a">' + esc(u.name.charAt(0)) + '</span>' +
-      '<span class="acct-n"><b>' + esc(u.name) + '</b><i>' + roleLabel(u.role) + '</i></span></button>';
-  }).join('');
-  var chosen = db.team.filter(function (u) { return u.id === loginSel; })[0];
+  var setup = auth.accounts === 0;
   return '<div class="login">' +
     '<div class="login-head"><span class="brand-mark">ف</span><div><b>' + esc(db.settings.shop) + '</b>' +
-      '<i>ادخل بحسابك</i></div></div>' +
-    '<div class="login-list">' + rows + '</div>' +
-    (chosen ? '<div class="login-pin"><label class="fld"><span>الرقم السري بتاع ' + esc(chosen.name) + '</span>' +
-      '<input id="login-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••"></label>' +
-      '<button class="btn primary" data-act="login-go">دخول</button>' +
-      '<button class="btn" data-act="login-changepin">نسيت الرقم أو عايز تغيّره</button>' +
-      (err ? '<div class="err">' + esc(err) + '</div>' : '') + '</div>' : '') +
+      '<i>' + (setup ? 'أول مرة — اعمل حساب المدير' : 'تسجيل الدخول') + '</i></div></div>' +
+    (setup
+      ? '<div class="hint" style="margin-bottom:10px">مفيش حسابات على السيرفر لسه. اعمل حساب المدير (صاحب المحل): الاسم واسم المستخدم وكلمة سر. الحسابات بتتحفظ على السيرفر مش على الجهاز.</div>' +
+        '<label class="fld"><span>الاسم</span><input id="lg-name" autocomplete="off" placeholder="اسمك"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="off" placeholder="username"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="new-password" placeholder="٦ حروف على الأقل"></label>' +
+        '<div class="login-pin"><button class="btn primary" data-act="setup-go">اعمل الحساب وادخل</button></div>'
+      : '<label class="fld"><span>اسم المستخدم</span><input id="lg-user" dir="ltr" autocomplete="username" placeholder="username"></label>' +
+        '<label class="fld" style="margin-top:10px"><span>كلمة السر</span><input id="lg-pass" type="password" autocomplete="current-password" placeholder="••••••"></label>' +
+        '<div class="login-pin"><button class="btn primary" data-act="login-go">دخول</button></div>') +
+    (err ? '<div class="err" style="margin-top:10px">' + esc(err) + '</div>' : '') +
+    '<div class="hint" style="margin-top:18px;font-size:12px">لو مش معاك حساب، كلّم مدير المحل يعملك واحد.</div>' +
     '</div>';
 }
 function matchesView(l) { var v = viewAs(); return v === 'all' || (l.designer || '') === v; }
@@ -3359,60 +3368,23 @@ function waLink(o, customText) {
 
 
 /* ------------------------------- المزامنة -------------------------------- */
-function syncCfg() { return db.settings.sync || { url: '', key: '' }; }
-function syncOn() { var s = syncCfg(); return !!(s.url && s.key); }
-function syncNote(msg) { var el = document.getElementById('sync-status'); if (el) el.textContent = msg; }
-function mergeRemote(remote) {
-  if (!remote) return;
-  var map = {};
-  db.orders.forEach(function (o) { map[o.id] = o; });
-  (remote.orders || []).forEach(function (o) {
-    var cur = map[o.id];
-    if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) map[o.id] = o;
-  });
-  db.orders = Object.keys(map).map(function (k) { return map[k]; });
-  ['customers', 'items', 'jobTypes', 'team'].forEach(function (list) {
-    var m = {};
-    (db[list] || []).forEach(function (x) { m[x.id] = x; });
-    ((remote[list]) || []).forEach(function (x) {
-      var cur = m[x.id];
-      if (!cur || (x.updatedAt || 0) > (cur.updatedAt || 0)) m[x.id] = x;
-    });
-    db[list] = Object.keys(m).map(function (k) { return m[k]; });
-  });
-  if (remote.settings) {
-    ['nextOrder', 'nextItemSerial', 'nextCustomer'].forEach(function (k) {
-      db.settings[k] = Math.max(num(db.settings[k]), num(remote.settings[k]));
-    });
-  }
-}
-function syncPull(then) {
-  if (!syncOn()) { if (then) then(); return; }
-  var s = syncCfg();
-  var url = s.url + (s.url.indexOf('?') >= 0 ? '&' : '?') + 'action=pull&key=' + encodeURIComponent(s.key) + '&t=' + Date.now();
-  fetch(url, { method: 'GET' })
-    .then(function (r) { return r.json(); })
-    .then(function (res) {
-      if (res && res.ok && res.db) { mergeRemote(res.db); saveLocal(); }
-      syncNote('متزامن · آخر سحب ' + new Date().toLocaleTimeString('ar-EG'));
-      render(); if (then) then();
-    })
-    .catch(function (e) { syncNote('تعذر السحب: ' + e.message); if (then) then(); });
-}
 var pushTimer = null;
-function syncPush() {
-  if (!syncOn()) return;
-  clearTimeout(pushTimer);
-  pushTimer = setTimeout(function () {
-    var s = syncCfg();
-    fetch(s.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: s.key, db: db })
-    }).then(function (r) { return r.json(); })
-      .then(function (res) { syncNote(res && res.ok ? 'متزامن · اتحفظ ' + new Date().toLocaleTimeString('ar-EG') : 'الخادم رفض الحفظ'); })
-      .catch(function (e) { syncNote('تعذر الحفظ: ' + e.message); });
-  }, 900);
+var pushErr = '';
+function syncNote(msg) { var el = document.getElementById('sync-status'); if (el) el.textContent = msg; }
+function pushNow() {
+  if (!auth.token) return;
+  api('save', { db: db }).then(function (r) {
+    if (r && r.ok) { pushErr = ''; syncNote('محفوظ على السيرفر · ' + new Date().toLocaleTimeString('ar-EG')); }
+    else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
+  }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
+}
+function pullNow(then) {
+  if (!auth.token) { if (then) then(); return; }
+  api('pull').then(function (res) {
+    if (res && res.ok && res.db && res.db.orders) { db = migrate(res.db); saveLocal(); render(); }
+    syncNote('متزامن · ' + new Date().toLocaleTimeString('ar-EG'));
+    if (then) then();
+  }).catch(function (e) { syncNote('تعذر السحب: ' + e.message); if (then) then(); });
 }
 
 /* ------------------------------- الهيكل ---------------------------------- */
@@ -3530,12 +3502,8 @@ function render() {
     case 'settings': body = viewSettings(); break;
     default: body = viewHome();
   }
-  if (!currentAccount()) {
+  if (!auth.user) {
     document.getElementById('app').innerHTML = loginHTML(loginErr);
-    return;
-  }
-  if (setPinFor && currentAccount().id === setPinFor) {
-    document.getElementById('app').innerHTML = setPinHTML();
     return;
   }
   var printOnly = route.name === 'print';
@@ -4155,31 +4123,43 @@ function viewTypes() {
     '</div></div>';
 }
 
+var acctList = null;
+function loadAccounts(then) {
+  api('users.list').then(function (r) {
+    acctList = (r && r.ok) ? r.users : [];
+    if (then) then();
+  }).catch(function () { acctList = []; if (then) then(); });
+}
 function viewTeam() {
   if (!isManager()) return '<div class="card"><div class="card-body empty">الحسابات بتتظبط من المدير بس</div></div>';
-  var rows = db.team.map(function (u) {
-    var me = u.id === db.settings.sessionId;
-    return '<div class="orow"><span class="orow-no">' + esc(u.name.charAt(0)) + '</span>' +
+  if (acctList === null) { loadAccounts(function () { render(); }); }
+  var list = acctList || [];
+  var rows = list.map(function (u) {
+    var me = auth.user && u.id === auth.user.id;
+    return '<div class="orow"><span class="orow-no">' + esc((u.name || '?').charAt(0)) + '</span>' +
       '<span class="orow-main"><b>' + esc(u.name) + (me ? ' <i class="me">(انت)</i>' : '') + '</b>' +
-        '<i>' + roleLabel(u.role) + ' · الرقم السري: ' + (u.pin ? '••••' : 'مش متظبط') + '</i></span>' +
-      '<span class="orow-side"><select data-act="team-role" data-id="' + u.id + '">' +
-        ['manager', 'designer', 'print'].map(function (r) {
-          return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleLabel(r) + '</option>';
-        }).join('') + '</select>' +
-        '<button class="btn sm" data-act="team-pin" data-id="' + u.id + '">الرقم السري</button>' +
+        '<i>@' + esc(u.username) + ' · ' + roleLabel(u.role) + '</i></span>' +
+      '<span class="orow-side">' +
+        '<select data-act="team-role" data-id="' + u.id + '">' +
+          ['manager', 'designer', 'print'].map(function (r) {
+            return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleLabel(r) + '</option>';
+          }).join('') + '</select>' +
+        '<button class="btn sm" data-act="team-reset" data-id="' + u.id + '">كلمة السر</button>' +
         (me ? '' : '<button class="btn sm danger" data-act="team-del" data-id="' + u.id + '">حذف</button>') +
       '</span></div>';
   }).join('');
   return dataTabsHTML() +
-    '<div class="page-head"><div><h1>الحسابات</h1><div class="sub">كل واحد بحسابه — مدير، مصمم، أو طباعة</div></div></div>' +
-    '<div class="olist">' + rows + '</div>' +
+    '<div class="page-head"><div><h1>الحسابات</h1><div class="sub">كل واحد باسم مستخدم وكلمة سر — بتتحفظ على السيرفر</div></div></div>' +
+    '<div class="olist">' + (rows || '<div class="empty">مفيش حسابات غير حسابك</div>') + '</div>' +
     '<div class="sec"><h2>إضافة حساب</h2></div>' +
     '<div class="card"><div class="card-body"><div class="entry-grid">' +
       '<label class="fld"><span>الاسم</span><input id="ntm-name" placeholder="اسم الشخص"></label>' +
+      '<label class="fld"><span>اسم المستخدم</span><input id="ntm-user" dir="ltr" placeholder="username" autocomplete="off"></label>' +
+      '<label class="fld"><span>كلمة السر</span><input id="ntm-pass" dir="ltr" placeholder="٦ حروف على الأقل" autocomplete="new-password"></label>' +
       '<label class="fld"><span>الدور</span><select id="ntm-role"><option value="designer">مصمم</option>' +
         '<option value="print">طباعة</option><option value="manager">مدير</option></select></label>' +
-      '<label class="fld"><span>الرقم السري</span><input id="ntm-pin" inputmode="numeric" placeholder="4 أرقام"></label>' +
-      '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button></div></div></div>';
+      '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button>' +
+        '<span class="err" id="team-err"></span></div></div></div>';
 }
 
 function viewSettings() {
@@ -4208,15 +4188,11 @@ function viewSettings() {
       '<button class="btn" data-act="notif-permission">تشغيل تنبيهات المتصفح</button>' +
       '<div class="hint" style="margin-top:6px">لما تشغّلها، أي تنبيه يوصلك وانت فاتح النظام يظهر كإشعار على الجهاز.</div>' +
     '</div></div>' +
-    '<div class="card"><div class="card-head"><h3>المزامنة بين الأجهزة</h3></div><div class="card-body">' +
-      '<div class="entry-grid">' +
-        '<label class="fld wide"><span>رابط الخادم (Google Apps Script Web App)</span><input id="s-sync-url" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(syncCfg().url) + '"></label>' +
-        '<label class="fld wide"><span>كلمة السر المشتركة</span><input id="s-sync-key" dir="ltr" value="' + esc(syncCfg().key) + '"></label>' +
-      '</div>' +
-      '<div class="entry-foot"><button class="btn primary" data-act="sync-save">حفظ الإعداد</button>' +
-        '<button class="btn" data-act="sync-now">مزامنة الآن</button>' +
-        '<span class="hint" id="sync-status">' + (syncOn() ? 'المزامنة مفعّلة' : 'المزامنة مقفولة — البيانات على الجهاز ده بس') + '</span></div>' +
-      '<div class="hint" style="margin-top:8px">لما تحط رابط الخادم، كل الأجهزة اللي بتستخدم نفس الرابط وكلمة السر بتشوف نفس الطلبيات.</div>' +
+    '<div class="card"><div class="card-head"><h3>حسابك</h3></div><div class="card-body">' +
+      '<div class="hint">داخل باسم <b>' + esc(userName()) + '</b> — ' + roleLabel(myRole()) + '. البيانات بتتحفظ على السيرفر ومحمية باسم المستخدم وكلمة السر بتاعتك.</div>' +
+      '<div class="entry-foot"><button class="btn" data-act="sync-now">تحديث من السيرفر</button>' +
+        '<button class="btn danger" data-act="logout">خروج</button>' +
+        '<span class="hint" id="sync-status">' + (auth.token ? 'متصل' : 'مش متصل') + '</span></div>' +
     '</div></div>' +
     '<div class="card"><div class="card-head"><h3>نسخة احتياطية</h3></div><div class="card-body">' +
       '<div class="flex"><button class="btn" data-act="backup-export">تنزيل نسخة</button>' +
@@ -4814,15 +4790,7 @@ function handleAct(act, el, ev) {
       cpd.prices.splice(sub, 1); cpd.updatedAt = Date.now(); save(); editCustomerModal(id);
       break;
     }
-    case 'sync-save': {
-      db.settings.sync = { url: val('s-sync-url').trim(), key: val('s-sync-key').trim() };
-      db.settings.syncPaused = !!db.settings.sync.url;
-      saveLocal(); render();
-      toast(syncOn() ? 'المزامنة اتفعّلت' : 'المزامنة مقفولة');
-      if (syncOn()) syncPull();
-      break;
-    }
-    case 'sync-now': syncPull(function () { toast('تمت المزامنة'); }); break;
+    case 'sync-now': pullNow(function () { toast('تم التحديث من السيرفر'); }); break;
     case 'cust-save': {
       var cc = byId(db.customers, id); if (!cc) return;
       cc.name = val('ec-name'); cc.phone = val('ec-phone'); cc.note = val('ec-note');
@@ -4852,84 +4820,73 @@ function handleAct(act, el, ev) {
       save(); closeModal(); render(); toast('اتحفظ'); break;
     }
 
-    case 'login-pick': loginSel = id; loginErr = ''; render(); break;
     case 'login-go': {
-      var acct = db.team.filter(function (u) { return u.id === loginSel; })[0];
-      if (!acct) { loginErr = 'اختار اسمك الأول'; render(); break; }
-      var pin = val('login-pin').trim();
-      if (!pin) { loginErr = 'اكتب الرقم السري'; render(); break; }
-      if (String(acct.pin || '') !== pin) { loginErr = 'الرقم السري غلط'; render(); break; }
-      db.settings.sessionId = acct.id;
-      db.settings.currentUser = acct.name;
-      if (acct.role === 'manager') db.settings.viewAs = 'all';
-      loginSel = ''; loginErr = '';
-      if (!acct.pinSet) { setPinFor = acct.id; save(); render(); break; }
-      save(); go('#/home'); toast('أهلاً ' + acct.name); break;
-    }
-    case 'setpin-save': {
-      var acc = currentAccount(); if (!acc) return;
-      var n1 = val('sp-new').trim(), n2 = val('sp-again').trim();
-      if (!/^\d{4,8}$/.test(n1)) { spErr = 'اكتب ٤ أرقام على الأقل'; render(); break; }
-      if (n1 !== n2) { spErr = 'الرقمين مش زي بعض'; render(); break; }
-      acc.pin = n1; acc.pinSet = true; setPinFor = ''; spErr = '';
-      save(); go('#/home'); toast('الرقم السري بتاعك اتظبط'); break;
-    }
-    case 'setpin-skip': {
-      var acc2 = currentAccount(); if (!acc2) return;
-      acc2.pinSet = true; setPinFor = ''; spErr = '';
-      save(); go('#/home'); break;
-    }
-    case 'login-changepin': {
-      var ac = db.team.filter(function (u) { return u.id === loginSel; })[0];
-      if (!ac) return;
-      openModal('تغيير الرقم السري: ' + ac.name,
-        '<label class="fld"><span>الرقم الحالي</span><input id="cp-old" type="password" inputmode="numeric"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>الرقم الجديد</span><input id="cp-new" type="password" inputmode="numeric"></label>' +
-        '<label class="fld" style="margin-top:10px"><span>تأكيد الجديد</span><input id="cp-again" type="password" inputmode="numeric"></label>',
-        '<button class="btn primary" data-act="login-changepin-save" data-id="' + ac.id + '">حفظ</button>' +
-        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      var lu = val('lg-user').trim(), lp = val('lg-pass');
+      if (!lu || !lp) { loginErr = 'اكتب اسم المستخدم وكلمة السر'; render(); break; }
+      api('login', { username: lu, password: lp }).then(function (r) {
+        if (!r || !r.ok) { loginErr = (r && r.error) || 'مش عارف ادخل'; render(); return; }
+        auth.token = r.token; tokenSet(r.token); auth.user = r.user; loginErr = '';
+        if (!db.team.filter(function (u) { return u.name === r.user.name; }).length) {
+          db.team.push({ id: r.user.id, name: r.user.name, role: r.user.role });
+        }
+        if (r.db && r.db.orders) { db = migrate(r.db); saveLocal(); }
+        else { pushNow(); }
+        go('#/home'); render(); toast('أهلاً ' + r.user.name);
+      }).catch(function (e) { loginErr = 'تعذر الاتصال بالسيرفر'; render(); });
       break;
     }
-    case 'login-changepin-save': {
-      var ac3 = db.team.filter(function (u) { return u.id === id; })[0];
-      if (!ac3) return;
-      if (String(ac3.pin || '') !== val('cp-old').trim()) { toast('الرقم الحالي غلط'); return; }
-      var nn = val('cp-new').trim();
-      if (!/^\d{4,8}$/.test(nn)) { toast('اكتب ٤ أرقام على الأقل'); return; }
-      if (nn !== val('cp-again').trim()) { toast('الرقمين مش زي بعض'); return; }
-      ac3.pin = nn; ac3.pinSet = true; save(); closeModal(); render(); toast('الرقم اتغير'); break;
+    case 'setup-go': {
+      var sn = val('lg-name').trim(), su = val('lg-user').trim(), sp = val('lg-pass');
+      if (!sn || !su || sp.length < 6) { loginErr = 'الاسم واسم المستخدم وكلمة سر ٦ حروف على الأقل'; render(); break; }
+      api('bootstrap', { name: sn, username: su, password: sp }).then(function (r) {
+        if (!r || !r.ok) { loginErr = (r && r.error) || 'مش عارف اعمل الحساب'; render(); return; }
+        auth.token = r.token; tokenSet(r.token); auth.user = r.user; auth.accounts = 1; loginErr = '';
+        pushNow();
+        go('#/home'); render(); toast('اتعمل حساب المدير');
+      }).catch(function () { loginErr = 'تعذر الاتصال بالسيرفر'; render(); });
+      break;
     }
     case 'logout': {
-      db.settings.sessionId = '';
-      loginSel = ''; loginErr = '';
-      save(); render(); break;
+      if (auth.token) api('logout').catch(function () {});
+      auth.token = ''; tokenSet(''); auth.user = null; acctList = null; loginErr = '';
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      db = migrate(seed());
+      render(); break;
     }
-    case 'team-pin': {
+    case 'team-reset': {
       if (!isManager()) { toast('المدير بس'); return; }
-      var pu = db.team.filter(function (u) { return u.id === id; })[0]; if (!pu) return;
-      openModal('الرقم السري: ' + pu.name,
-        '<label class="fld"><span>رقم سري جديد (أرقام)</span><input id="mp-pin" inputmode="numeric" placeholder="مثال 4821"></label>',
-        '<button class="btn primary" data-act="team-pin-save" data-id="' + pu.id + '">حفظ</button>' +
+      var ru0 = (acctList || []).filter(function (u) { return u.id === id; })[0];
+      if (!ru0) return;
+      openModal('كلمة سر جديدة: ' + ru0.name,
+        '<label class="fld"><span>كلمة السر الجديدة</span><input id="tr-pass" dir="ltr" autocomplete="new-password" placeholder="٦ حروف على الأقل"></label>' +
+        '<div class="hint" style="margin-top:8px">بلّغها له بنفسك. مفيش حد بيغير كلمة السر غيرك.</div>',
+        '<button class="btn primary" data-act="team-reset-save" data-id="' + ru0.id + '">حفظ</button>' +
         '<button class="btn" data-act="modal-close">إلغاء</button>');
       break;
     }
-    case 'team-pin-save': {
-      if (!isManager()) { toast('المدير بس'); return; }
-      var pu2 = db.team.filter(function (u) { return u.id === id; })[0]; if (!pu2) return;
-      var np = val('mp-pin').trim();
-      if (!/^\d{3,6}$/.test(np)) { toast('اكتب ٣ لـ ٦ أرقام'); return; }
-      pu2.pin = np; save(); closeModal(); render(); toast('الرقم السري اتظبط لـ ' + pu2.name); break;
+    case 'team-reset-save': {
+      var np = val('tr-pass');
+      if (np.length < 6) { toast('٦ حروف على الأقل'); return; }
+      api('users.reset', { userId: id, password: np }).then(function (r) {
+        if (r && r.ok) { closeModal(); toast('اتغيرت كلمة السر'); } else { toast((r && r.error) || 'مش عارف'); }
+      });
+      break;
     }
     case 'team-new': {
-      var tn = val('ntm-name').trim(); if (!tn) return;
-      var tpin = val('ntm-pin').trim() || '1111';
-      db.team.push({ id: uid('u-'), name: tn, role: val('ntm-role'), pin: tpin });
-      save(); render(); toast('اتضاف ' + tn); break;
+      var tn = val('ntm-name').trim(), tu = val('ntm-user').trim(), tp = val('ntm-pass');
+      if (!tn || !tu || tp.length < 6) { var te = document.getElementById('team-err'); if (te) te.textContent = 'الاسم واسم المستخدم وكلمة سر ٦ حروف'; return; }
+      api('users.create', { name: tn, username: tu, password: tp, role: val('ntm-role') }).then(function (r) {
+        if (!r || !r.ok) { var te2 = document.getElementById('team-err'); if (te2) te2.textContent = (r && r.error) || 'مش عارف'; return; }
+        db.team.push({ id: r.user.id, name: tn, role: val('ntm-role') });
+        save(); acctList = null; render(); toast('اتعمل حساب ' + tn);
+      });
+      break;
     }
     case 'team-del': {
-      var u = byId(db.team, id); if (!u) return;
-      if (!confirm('تحذف ' + u.name + '؟')) return;
-      db.team.splice(db.team.indexOf(u), 1); save(); render(); break;
+      api('users.delete', { userId: id }).then(function (r) {
+        acctList = null; render(); toast(r && r.ok ? 'اتحذف' : 'مش عارف');
+      });
+      break;
     }
 
     case 'settings-save':
@@ -5073,11 +5030,9 @@ document.addEventListener('change', function (ev) {
   }
   else if (act === 'team-role') {
     if (!isManager()) { toast('المدير بس'); render(); return; }
-    var ru = db.team.filter(function (u) { return u.id === el.getAttribute('data-id'); })[0];
-    if (!ru) return;
-    ru.role = el.value;
-    if (ru.id === db.settings.sessionId && ru.role === 'designer') db.settings.viewAs = ru.name;
-    save(); render(); toast(ru.name + ': ' + roleLabel(ru.role));
+    api('users.role', { userId: el.getAttribute('data-id'), role: el.value }).then(function (r) {
+      acctList = null; render(); toast(r && r.ok ? 'اتغير الدور' : 'مش عارف');
+    });
   }
   else if (act === 'stuck-hours') { db.settings.stuckHours[el.getAttribute('data-id')] = num(el.value); save(); toast('اتحفظ'); }
   else if (act === 'stage-owner') { db.settings.stageOwner[el.getAttribute('data-id')] = el.value; save(); toast('اتحفظ'); }
@@ -5169,10 +5124,35 @@ document.addEventListener('keydown', function (ev) {
 window.addEventListener('hashchange', function () { render(); });
 
 /* ---------------------------------- بدء ---------------------------------- */
-load();
+function boot() {
+  auth.token = tokenGet();
+  if (!auth.token) {
+    db = migrate(seed());
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    render();
+    fetch(SYNC_URL).then(function (r) { return r.json(); })
+      .then(function (h) { auth.accounts = (h && typeof h.accounts === 'number') ? h.accounts : -1; render(); })
+      .catch(function () { render(); });
+    return;
+  }
+  db = load();
+  render();
+  api('pull').then(function (res) {
+    if (res && res.ok) {
+      auth.user = res.user;
+      if (res.db && res.db.orders) { db = migrate(res.db); saveLocal(); }
+      else { pushNow(); }
+      render();
+    } else {
+      auth.token = ''; tokenSet(''); auth.user = null;
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      db = migrate(seed());
+      render();
+    }
+  }).catch(function () { render(); });
+}
+boot();
 parseRoute();
-render();
-if (syncOn()) syncPull();
 
 })();
 
