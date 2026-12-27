@@ -660,7 +660,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2810';
+var BUILD_STAMP = 'v2026-12-27-2830';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2297,6 +2297,14 @@ function viewBox(key) {
   if (!b) return '<div class="card"><div class="card-body empty">صندوق غير معروف</div></div>';
   if (!hasPerm(b.perm)) return '<div class="card"><div class="card-body empty">الصندوق ده مش من شغلك.</div></div>';
   var q = boxQueue(b.stage);
+  var notReady = orderLines().filter(function (x) {
+    var l = x.line;
+    if (l.done || x.order.stopped) return false;
+    if ((l.plan || []).indexOf(b.stage) < 0) return false;
+    if (lineTicked(l, b.stage)) return false;
+    if (!matchesView(l)) return false;
+    return !stageReady(l, b.stage);
+  }).length;
   var owner = db.settings.stageOwner[b.stage] || '';
   var cards = q.map(function (x) {
     var l = x.line, o = x.order, c = cust(o.customerId);
@@ -2344,7 +2352,8 @@ function viewBox(key) {
     return '<a class="chip ' + (x.key === key ? 'on' : '') + '" href="#/box/' + x.key + '">' + esc(x.name) + '</a>';
   }).join('');
   return '<div class="page-head"><div><h1>صندوق ' + esc(b.name) + '</h1>' +
-      '<div class="sub">' + q.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
+      '<div class="sub">' + q.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') +
+        (notReady ? ' · وفيه ' + notReady + ' لسه مستنيين مراحل قبلها' : '') + '</div></div>' +
       '<div class="grow"></div><a class="btn sm" href="#/stages">كل المراحل</a></div>' +
     (myBoxes().length > 1 ? '<div class="filters">' + mine + '</div>' : '') +
     '<div class="ws-list">' + (cards || '<div class="empty">مفيش شغل واقف في الصندوق ده</div>') + '</div>';
