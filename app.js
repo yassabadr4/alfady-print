@@ -757,29 +757,40 @@ function currentAccount() {
 }
 function myRole() { var a = currentAccount(); return a ? a.role : ''; }
 function isManager() { return myRole() === 'manager'; }
+/* القايمة النهائية من صاحب الشغل — ثابتة، مش بتتولد من المراحل */
 var BASE_ROLES = [
-  ['designer', 'مصمم'], ['code', 'تكويد'], ['receive', 'استقبال'], ['print', 'طباعة'],
-  ['offset', 'اوفست'], ['film', 'تصوير افلام'], ['cover', 'تغطية'], ['press', 'كبس'],
-  ['cut', 'تقطيع'], ['cnc', 'سي إن سي'], ['mold', 'اسطمبة'], ['store', 'مخزن'],
-  ['deliver', 'تسليم/مبيعات'], ['cashier', 'كاشير'], ['manager', 'مدير']
+  ['designer', 'مصمم'],
+  ['code',     'استقبال + تكويد'],
+  ['print',    'طباعة'],
+  ['press',    'كبس'],
+  ['cut',      'تقطيع'],
+  ['cnc',      'سي إن سي / اسطمبات'],
+  ['store',    'مخزن'],
+  ['deliver',  'تسليم مبيعات'],
+  ['manager',  'مدير']
 ];
-/* أي مرحلة جديدة في النظام بيظهر لها دور تلقائيًا */
-function roleList() {
-  var out = BASE_ROLES.map(function (r) { return { key: r[0], name: r[1] }; });
-  var have = {}; out.forEach(function (r) { have[r.key] = 1; });
-  var SKIP = { design: 1 };
-  STAGES.forEach(function (st) { if (SKIP[st.key] || have[st.key]) return; out.push({ key: st.key, name: st.name }); have[st.key] = 1; });
-  return out;
-}
+/* أدوار قديمة اتشالت من القايمة — بنعرضها باسمها لو حساب لسه عليها */
+var LEGACY_ROLES = {
+  receive: 'استقبال', offset: 'اوفست', film: 'تصوير افلام', cover: 'تغطية', cashier: 'كاشير',
+  send: 'ارسال', zankat: 'زنكات داخليه', pressplace: 'مكان الكبس', mold: 'اسطمبة', design: 'تصميم'
+};
+/* دور قديم اتدمج في دور جديد — الصلاحية بتفضل شغالة */
+var LEGACY_ALIAS = { receive: 'code', mold: 'cnc' };
+function roleList() { return BASE_ROLES.map(function (r) { return { key: r[0], name: r[1] }; }); }
+function roleKnown(r) { for (var i = 0; i < BASE_ROLES.length; i++) if (BASE_ROLES[i][0] === r) return true; return false; }
 function roleLabel(r) {
-  var list = roleList();
-  for (var i = 0; i < list.length; i++) if (list[i].key === r) return list[i].name;
+  for (var i = 0; i < BASE_ROLES.length; i++) if (BASE_ROLES[i][0] === r) return BASE_ROLES[i][1];
+  if (LEGACY_ROLES[r]) return LEGACY_ROLES[r];
   return r || 'مصمم';
 }
+function legacyRolesOf(u) {
+  return rolesOf(u).filter(function (r) { return r && !roleKnown(r); });
+}
 function roleCheckboxes(selected) {
-  var cur = selected || [];
-  return roleList().map(function (r) {
-    return '<label><input type="checkbox" data-role="' + r.key + '"' + (cur.indexOf(r.key) >= 0 ? ' checked' : '') + '> ' + esc(r.name) + '</label>';
+  var cur = (selected || []).map(function (r) { return LEGACY_ALIAS[r] || r; });
+  return BASE_ROLES.map(function (r, i) {
+    return '<label><input type="checkbox" data-role="' + r[0] + '"' + (cur.indexOf(r[0]) >= 0 ? ' checked' : '') + '>' +
+      '<span class="rnum">' + (i + 1) + '</span><span class="rname">' + esc(r[1]) + '</span></label>';
   }).join('');
 }
 var BOXES = [
@@ -790,8 +801,10 @@ var BOXES = [
 function myPerms() {
   var a = currentAccount();
   if (!a) return [];
-  if (a.roles && a.roles.length) return a.roles.slice();
-  return a.role ? [a.role] : [];
+  var raw = (a.roles && a.roles.length) ? a.roles.slice() : (a.role ? [a.role] : []);
+  var out = [];
+  raw.forEach(function (r) { if (r && out.indexOf(r) < 0) out.push(r); var al = LEGACY_ALIAS[r]; if (al && out.indexOf(al) < 0) out.push(al); });
+  return out;
 }
 function hasPerm(p) { var ps = myPerms(); return ps.indexOf('manager') >= 0 || ps.indexOf(p) >= 0; }
 function myBoxes() { return BOXES.filter(function (b) { return hasPerm(b.perm); }); }
@@ -804,7 +817,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3130';
+var BUILD_STAMP = 'v2026-12-28-3140';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3384,6 +3397,7 @@ function viewTeam() {
       '<span class="orow-main"><b>' + esc(u.name) + (me ? ' <i class="me">(انت)</i>' : '') + '</b>' +
         '<i>@' + esc(u.username) + ' · ' + esc(rolesOf(u).map(roleLabel).join(' + ')) + (teamPhone(u.name) ? ' · ' + esc(teamPhone(u.name)) : ' · مفيش موبايل') + '</i></span>' +
       '<span class="orow-side">' +
+        (legacyRolesOf(u).length ? '<span class="badge gold" title="دور مش في القايمة الجديدة">دور قديم: ' + esc(legacyRolesOf(u).map(roleLabel).join(' · ')) + '</span> ' : '') +
         (u.disabled ? '<span class="badge red">موقوف</span> ' : '') +
         '<button class="btn sm" data-act="team-edit" data-id="' + u.id + '">تعديل</button>' +
         '<button class="btn sm" data-act="team-reset" data-id="' + u.id + '">كلمة السر</button>' +
@@ -3424,7 +3438,7 @@ function viewTeam() {
       '<label class="fld wide"><span>رقم الواتساب (التنبيهات والرسايل بتوصل عليه)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
       '<div class="hint wide" style="margin:-6px 0 4px">مش إجباري، بس من غيره مفيش واتساب بيوصله — تقدر تكمّله بعدين من «أرقام الواتساب» تحت.</div>' +
       '<div class="fld wide"><span>الأدوار (يقدر ياخد أكتر من دور)</span>' +
-        '<div class="rolechk" id="ntm-roles">' +
+        '<div class="roles-list" id="ntm-roles">' +
           roleList().map(function (r) {
             return '<label><input type="checkbox" data-role="' + r.key + '"' + (r.key === 'designer' ? ' checked' : '') + '> ' + esc(r.name) + '</label>';
           }).join('') +
@@ -4992,13 +5006,15 @@ function handleAct(act, el, ev) {
       var ue = (acctList || []).filter(function (x) { return x.id === id; })[0];
       if (!ue) { toast('الحساب مش موجود'); return; }
       var curR = rolesOf(ue);
+      var legacy = legacyRolesOf(ue);
       var ropts = roleCheckboxes(curR);
       openModal('تعديل حساب — ' + ue.name,
         '<div class="entry-grid">' +
           '<label class="fld"><span>الاسم</span><input id="te-name" value="' + esc(ue.name || '') + '"></label>' +
           '<label class="fld"><span>اسم المستخدم</span><input id="te-user" dir="ltr" value="' + esc(ue.username || '') + '" autocomplete="off"></label>' +
           '<label class="fld wide"><span>رقم الواتساب</span><input id="te-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx" value="' + esc(teamPhone(ue.name) || '') + '"></label>' +
-          '<div class="fld wide"><span>الأدوار</span><div class="rolechk">' + ropts + '</div></div>' +
+          '<div class="fld wide"><span>الأدوار</span><div class="roles-list">' + ropts + '</div></div>' +
+          (legacy.length ? '<div class="note red">الحساب ده عليه أدوار مش في القايمة الجديدة: <b>' + esc(legacy.map(roleLabel).join(' · ')) + '</b> — لو حفظت هتتشال من الحساب.</div>' : '') +
           '<div class="fld wide"><span>حالة الحساب</span>' +
             '<label class="rolechk-row"><input type="checkbox" id="te-disabled"' + (ue.disabled ? ' checked' : '') + '> إيقاف الحساب (مايقدرش يسجّل دخول)</label>' +
           '</div>' +
@@ -5033,7 +5049,7 @@ function handleAct(act, el, ev) {
       if (!ru) return;
       var cur = rolesOf(ru);
       var opts = roleCheckboxes(cur);
-      openModal('أدوار ' + ru.name, '<div class="rolechk">' + opts + '</div>' +
+      openModal('أدوار ' + ru.name, '<div class="roles-list">' + opts + '</div>' +
         '<div class="hint" style="margin-top:10px">المدير بيشوف كل حاجة. تكويد+استقبال بيفتح صندوق الاستقبال، وطباعة صندوق الطباعة، وتسليم صندوق التسليم.</div>',
         '<button class="btn primary" data-act="team-roles-save" data-id="' + ru.id + '">حفظ</button>' +
         '<button class="btn" data-act="modal-close">إلغاء</button>');

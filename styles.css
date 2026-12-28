@@ -716,3 +716,12 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .dlist{display:flex;flex-wrap:wrap;gap:8px}
 .dchip{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);border-radius:16px;background:#fff;font-size:13.5px}
 .dchip .me{font-style:normal;font-size:11px;color:var(--brand);font-weight:700}
+
+/* ---------------- الأدوار (قايمة ثابتة، صف لكل دور) ---------------- */
+.roles-list{display:flex;flex-direction:column;gap:8px}
+.roles-list label{display:flex;align-items:center;gap:10px;min-height:52px;padding:10px 14px;
+  border:1px solid var(--line);border-radius:12px;background:#fff;font-size:15px;cursor:pointer}
+.roles-list input[type=checkbox]{width:20px;height:20px;flex:none;margin:0;accent-color:var(--brand)}
+.roles-list .rnum{width:22px;height:22px;border-radius:50%;background:#f0f1f3;color:#6b7280;
+  font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.roles-list .rname{font-weight:600}
