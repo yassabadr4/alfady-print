@@ -900,7 +900,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3290';
+var BUILD_STAMP = 'v2026-12-28-3310';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1321,7 +1321,13 @@ function menuSheetHTML() {
   groups.push(['الشغل اليومي', daily]);
 
   var stages = [];
-  if (isManager()) stages.push(['#/stages', 'كل المراحل', '', 'stages']);
+  if (isManager()) {
+    stages.push(['#/stages', 'كل المراحل', '', 'stages']);
+    var sc = stageCounts();
+    planStages().forEach(function (st) {
+      stages.push(['#/stage/' + st.key, 'صندوق ' + st.name, sc[st.key] ? String(sc[st.key]) : '', 'stage-' + st.key]);
+    });
+  }
   if (!isManager()) {
     myStageScreens().forEach(function (k) { stages.push(['#/stage/' + k, stageName(k), String(stageCounts()[k] || ''), 'stage']); });
   }
@@ -2121,9 +2127,9 @@ function stageQueue(key) {
   return orderLines().filter(function (x) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
-    if ((l.plan || []).indexOf(key) < 0) return false;
     if (!matchesView(l)) return false;
     if (!lineHasQueue(x)) return false;
+    /* طابور الميزان هو المرجع — حتى لو المرحلة مش في خطة الصنف عندنا */
     return linePending(l).indexOf(key) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
@@ -2179,8 +2185,17 @@ function viewStage(key) {
       '</div>' +
     '</div>';
   }).join('');
+  var comingN = orderLines().filter(function (x) {
+    var l = x.line;
+    if (l.done || x.order.stopped) return false;
+    if ((l.plan || []).indexOf(key) < 0) return false;
+    if (lineTicked(l, key)) return false;
+    if (!matchesView(l)) return false;
+    if (!lineHasQueue(x)) return false;
+    return linePending(l).indexOf(key) < 0;
+  }).length;
   return '<div class="page-head"><div><h1>' + esc(s.name) + '</h1>' +
-      '<div class="sub">' + qAll.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
+      '<div class="sub">' + qAll.length + ' سطر مستني' + (comingN ? ' · وفيه ' + comingN + ' لسه مستنيين مراحل قبلها' : '') + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-stage" data-sub="' + key + '">تصدير الطابور</button>' +
       '<a class="btn sm" href="#/done/' + key + '">منفذه</a>' +
       '<a class="btn sm" href="#/stages">كل المراحل</a></div>' +
