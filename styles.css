@@ -684,3 +684,22 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .cclose-sum b{font-size:16px}
 .cclose-sum span{font-size:11px;color:#6b6560}
 @media print{.cclose-sum{grid-template-columns:repeat(4,1fr)}}
+
+/* حركة الطلبيات — شريط إجمالي الفترة */
+.mvtot{display:flex;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 10px}
+.mvtot div{flex:1 1 42%;min-width:118px}
+.mvtot b{display:block;font-size:17px;color:var(--brand);font-variant-numeric:tabular-nums;line-height:1.35}
+.mvtot span{font-size:11.5px;color:var(--ink-2)}
+
+/* حركة الطلبيات: على الموبايل تفضل جدول بأعمدة بتتمرر أفقي بدل ما تتحول كروت */
+@media (max-width:760px){
+  .mvw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table.movetbl{display:table;width:auto;min-width:100%}
+  table.movetbl thead{display:table-header-group}
+  table.movetbl tbody{display:table-row-group}
+  table.movetbl tbody tr{display:table-row;background:transparent;border:0;border-radius:0;padding:0;margin:0}
+  table.movetbl tbody tr:nth-child(even){background:#fbfaf7}
+  table.movetbl tbody td{display:table-cell;border:0;border-bottom:1px solid #eee7dc;padding:6px;text-align:right;white-space:nowrap}
+  table.movetbl tbody td::before{display:none}
+  table.movetbl th{position:sticky;top:0;background:#f7f4ee;z-index:1}
+}

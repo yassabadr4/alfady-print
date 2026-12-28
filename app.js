@@ -664,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2910';
+var BUILD_STAMP = 'v2026-12-28-2940';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1345,7 +1345,7 @@ function orderState(o) {
 }
 
 /* -------------------------------- الطلبيات ------------------------------- */
-var ordersFilter = { q: '', state: 'all', imp: 'all', mode: 'orders' };
+var ordersFilter = { q: '', state: 'all', imp: 'all', mode: 'orders', from: '', to: '', designer: 'all', item: 'all' };
 function normNo(x) {
   var t = String(x == null ? '' : x).replace(/[^0-9]/g, '');
   return t.replace(/^0+/, '');
@@ -1428,6 +1428,10 @@ function viewOrders() {
     if (!ok) return false;
     if (ordersFilter.imp === 'real' && isImported(o)) return false;
     if (ordersFilter.imp === 'imp' && !isImported(o)) return false;
+    if (ordersFilter.from && String(o.date || '') < ordersFilter.from) return false;
+    if (ordersFilter.to && String(o.date || '') > ordersFilter.to) return false;
+    if (ordersFilter.designer !== 'all' && !(o.lines || []).some(function (l) { return (l.designer || '') === ordersFilter.designer; })) return false;
+    if (ordersFilter.item !== 'all' && !(o.lines || []).some(function (l) { return String(l.itemCode || '') === String(ordersFilter.item); })) return false;
     if (qq) {
       var hay = (o.no + ' ' + (o.mizanNo || '') + ' ' + o.date + ' ' + c.name + ' ' + c.code + ' ' + (c.phone || '') + ' ' + (c.mobile || '') + ' ' + (o.note || '')).toLowerCase();
       if (hay.indexOf(qq) < 0) {
@@ -1458,9 +1462,9 @@ function viewOrders() {
     '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' +
       (isManager()
         ? (viewAs() !== 'all'
-            ? (all.length + ' طلبية لـ ' + viewAs())
-            : (all.length + ' طلبية'))
-        : (all.length + ' طلبية فيها شغلك بس')) + '</div></div>' +
+            ? (visible.length + ' طلبية لـ ' + viewAs())
+            : (visible.length + ' طلبية' + (visible.length !== all.length ? ' من ' + all.length : '')))
+        : (visible.length + ' طلبية فيها شغلك بس')) + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
     '<div class="filters">' +
       '<button class="chip ' + (ordersFilter.mode === 'orders' ? 'on' : '') + '" data-act="orders-mode" data-id="orders">طلبيات</button>' +
@@ -1479,6 +1483,19 @@ function viewOrders() {
           return '<button class="chip ' + (ordersFilter.imp === k ? 'on' : '') + '" data-act="orders-imp" data-id="' + k + '">' + esc(t) + '</button>';
         }).join('') + '</div>'
       : '') +
+    '<div class="filters">' +
+      '<label class="fld" style="max-width:140px"><span>من</span><input type="date" id="or-from" value="' + esc(ordersFilter.from) + '" data-act="orders-date"></label>' +
+      '<label class="fld" style="max-width:140px"><span>إلى</span><input type="date" id="or-to" value="' + esc(ordersFilter.to) + '" data-act="orders-date"></label>' +
+    '</div>' +
+    '<div class="filters">' +
+      '<select class="sel" data-act="orders-designer"><option value="all">كل المصممين</option>' +
+        designers().map(function (u) { return '<option value="' + esc(u.name) + '"' + (ordersFilter.designer === u.name ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') +
+      '</select>' +
+      '<select class="sel" data-act="orders-item"><option value="all">كل الأصناف</option>' +
+        db.items.map(function (it) { return '<option value="' + esc(it.code) + '"' + (ordersFilter.item === String(it.code) ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') +
+      '</select>' +
+      ((ordersFilter.from || ordersFilter.to || ordersFilter.designer !== 'all' || ordersFilter.item !== 'all') ? '<button class="btn sm" data-act="orders-clear">مسح الفلاتر</button>' : '') +
+    '</div>' +
     '<div class="searchbox"><input id="orders-q" placeholder="رقم الطلبية أو اسم العميل أو الموبايل" value="' + esc(ordersFilter.q) + '" data-act="orders-search"></div>' +
     (visible.length > shown.length ? '<div class="hint" style="margin:-4px 0 8px">بيتعرض ' + shown.length + ' من ' + visible.length + ' — اكتب في البحث يوصلك للباقي.</div>' : '') +
     '<div class="olist" id="orders-body">' + (rows || '<div class="empty">مفيش طلبيات</div>') + '</div>';
@@ -2232,6 +2249,12 @@ function movementRows() {
 function viewMovement() {
   if (!isManager()) return '<div class="card"><div class="card-body empty">حركة الطلبيات للمدير بس.</div></div>';
   var rows = movementRows();
+  var tQty = 0, tVal = 0, seenO = {};
+  rows.forEach(function (x) {
+    tQty += num(x.line.qty);
+    if (!seenO[x.order.id]) { seenO[x.order.id] = 1; tVal += orderTotal(x.order); }
+  });
+  var tOrders = Object.keys(seenO).length;
   var pages = Math.max(1, Math.ceil(rows.length / MOVE_PAGE));
   if (moveFilter.page >= pages) moveFilter.page = pages - 1;
   var pageRows = rows.slice(moveFilter.page * MOVE_PAGE, moveFilter.page * MOVE_PAGE + MOVE_PAGE);
@@ -2267,7 +2290,13 @@ function viewMovement() {
       '<select class="sel" data-act="move-item"><option value="all">كل الأصناف</option>' + items + '</select>' +
       '<button class="btn sm" data-act="move-clear">مسح الفلاتر</button>' +
     '</div>' +
-    '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl movetbl" id="move-tbl">' +
+    '<div class="mvtot">' +
+      '<div><b>' + rows.length + '</b><span>سطر في الفترة</span></div>' +
+      '<div><b>' + tOrders + '</b><span>طلبية</span></div>' +
+      '<div><b>' + money(tQty) + '</b><span>مجموع الكمية</span></div>' +
+      '<div><b>' + money(tVal) + '</b><span>إجمالي الطلبيات</span></div>' +
+    '</div>' +
+    '<div class="card"><div class="card-body"><div class="table-wrap mvw"><table class="tbl movetbl" id="move-tbl">' +
     '<thead>' + head + '</thead><tbody>' + (body || '<tr><td colspan="' + (7 + STAGES.length) + '" class="empty">مفيش سطور في الفترة دي</td></tr>') + '</tbody></table></div>' +
     '<div class="pager">' +
       '<button class="btn sm" data-act="move-page" data-id="' + (moveFilter.page - 1) + '"' + (moveFilter.page <= 0 ? ' disabled' : '') + '>السابق</button>' +
@@ -3694,6 +3723,7 @@ function handleAct(act, el, ev) {
     case 'orders-filter': ordersFilter.state = id; render(); break;
     case 'orders-imp': ordersFilter.imp = id; render(); break;
     case 'orders-mode': ordersFilter.mode = id; render(); break;
+    case 'orders-clear': ordersFilter.from = ''; ordersFilter.to = ''; ordersFilter.designer = 'all'; ordersFilter.item = 'all'; ordersFilter.q = ''; render(); break;
 
     case 'draft-add-line': {
       syncDraftHeader();
@@ -4683,7 +4713,8 @@ document.addEventListener('click', function (ev) {
   if (el.getAttribute('data-act') === 'menu-close' && ev.target.closest('.menu-item')) return;
   var act = el.getAttribute('data-act');
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
-       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date', 'move-date'].indexOf(act) >= 0) return;
+       'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date', 'move-date',
+       'orders-date', 'orders-designer', 'orders-item'].indexOf(act) >= 0) return;
   if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href') !== '#') return;
   ev.preventDefault();
   handleAct(act, el, ev);
@@ -4738,6 +4769,13 @@ document.addEventListener('change', function (ev) {
     docsFilter.to = (document.getElementById('docs-to') || {}).value || '';
     render();
   }
+  else if (act === 'orders-date') {
+    ordersFilter.from = (document.getElementById('or-from') || {}).value || '';
+    ordersFilter.to = (document.getElementById('or-to') || {}).value || '';
+    render();
+  }
+  else if (act === 'orders-designer') { ordersFilter.designer = el.value; render(); }
+  else if (act === 'orders-item') { ordersFilter.item = el.value; render(); }
   else if (act === 'stage-owner') { db.settings.stageOwner[el.getAttribute('data-id')] = el.value; save(); toast('اتحفظ'); }
   else if (act === 'backup-file') {
     var file = el.files && el.files[0]; if (!file) return;
@@ -4763,7 +4801,14 @@ document.addEventListener('input', function (ev) {
       row.style.display = (row.getAttribute('data-row') || '').indexOf(q) >= 0 ? '' : 'none';
     });
   }
-  if (act === 'orders-search') {
+  if (act === 'orders-date') {
+    ordersFilter.from = (document.getElementById('or-from') || {}).value || '';
+    ordersFilter.to = (document.getElementById('or-to') || {}).value || '';
+    render();
+  }
+  else if (act === 'orders-designer') { ordersFilter.designer = el.value; render(); }
+  else if (act === 'orders-item') { ordersFilter.item = el.value; render(); }
+  else if (act === 'orders-search') {
     ordersFilter.q = el.value;
     clearTimeout(el._t);
     el._t = setTimeout(function () {
