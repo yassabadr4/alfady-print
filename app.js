@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3550';
+var BUILD_STAMP = 'v2026-12-28-3570';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -6800,6 +6800,8 @@ function itemRepRows() {
   });
   return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.val - a.val || b.qty - a.qty; });
 }
+var MIZAN_ITEM_ANALYSIS = [["طباعة فويل بالمصنع T.F", "405", "90000"], ["DTF طباعة فويل T.F", "944", "220180"], ["FU فرو", "84", "13900.359999991953"], ["UV يو في", "13", "5910"], ["اسطمبه معدن", "3662", "1768996"], ["الوان", "597791", "644965.9995231628"], ["بلاستك", "1663176", "24946097"], ["ترانسفير رول DTF", "82580.27999985218", "12222567.499977827"], ["ترانسفير رول DTF طباعة جليتر", "17", "5100"], ["تقطيع ليزر - Cut", "62245.5", "50614.999701976776"], ["دي تي اف ريفلكت / DTF-R", "674", "85000"], ["دي تي اف يو في DTF-UV", "22918.5", "1374358.4997286797"], ["رابر", "1578081", "2177630.507557869"], ["رابر TPU", "97256", "717877.4801071882"], ["رابر دي تي اف RD", "26875", "1528452.25"], ["رابر فينيل VR", "518537.25", "172195509"], ["سبلميشن امتار", "60947.329999923706", "1816360.8999977112"], ["فووم", "40058", "1996430"], ["فينيل V", "359", "28.850000105798244"], ["فينيل ريفلكت VRR", "7496", "550787"], ["فينيل فووم VF", "50887", "14045394.999996185"], ["كبس امتار", "2841", "4314"], ["كبس بالقطعة", "479464", "528301.25"], ["كوفراج K", "9543", "179586"], ["مكبس يدوى 40*60", "1", "1"], ["ورق سلك سكرين", "159370", "478110"], ["ورق لارا عادي", "1404619", "8438209"], ["ورقه لارا بالبودره", "1175715", "14140600"]];
+/* أرقام تقرير الميزان الرسمي «تحليل الأصناف» — إجمالي بدون تاريخ، للمقارنة بس */
 function viewItemRep() {
   if (!isManager()) return notManager();
   itInit();
@@ -6811,7 +6813,7 @@ function viewItemRep() {
     return '<tr><td class="mono">' + esc(r.code) + '</td><td>' + esc(r.name) + '</td>' +
       '<td class="num">' + r.n + '</td><td class="num">' + money(r.qty) + '</td>' +
       '<td class="num">' + money(r.val) + '</td>' +
-      '<td class="num">' + (avg == null ? '<span class="muted">بدون سعر</span>' : money(avg)) + '</td></tr>';
+      '<td class="num">' + (avg == null ? '<span class="muted">الميزان مش بيصدّر سعر السطر</span>' : money(avg)) + '</td></tr>';
   }).join('');
   return '<div class="page-head"><div><h1>تحليلي الأصناف</h1><div class="sub">كمية وقيمة كل صنف في الفترة</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-itemrep">تصدير Excel</button></div>' +
@@ -6822,6 +6824,10 @@ function viewItemRep() {
       '<div><b>' + money(tVal) + '</b><span>إجمالي القيمة</span></div>' +
     '</div>' +
     '<div class="card"><div class="card-body"><div class="entry-grid">' + rangeFields(itF, 'it') + '</div></div></div>' +
+    '<div class="card"><div class="card-body"><div class="sec" style="margin:0 0 8px"><h2>أرقام الميزان الرسمية</h2><span class="sec-sub">من تقرير «تحليل الأصناف» في الميزان — إجمالي بدون تاريخ</span></div>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th>الصنف</th><th>الكمية</th><th>إجمالي القيمة</th></tr></thead><tbody>' +
+      MIZAN_ITEM_ANALYSIS.map(function (r) { var qq = num(r[1]), vv = num(r[2]); return '<tr><td>' + esc(r[0]) + '</td><td class="num">' + money(qq) + '</td><td class="num">' + money(Math.round(vv * 100) / 100) + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div></div>' +
     (body ? '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl"><thead><tr>' +
       '<th>الكود</th><th>الصنف</th><th>سطور</th><th>الكمية</th><th>القيمة</th><th>متوسط السعر</th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div></div></div>'
