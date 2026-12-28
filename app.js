@@ -892,7 +892,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3240';
+var BUILD_STAMP = 'v2026-12-28-3260';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3465,7 +3465,7 @@ function viewTypes() {
     '<div class="sec"><h2>نوع جديد</h2></div>' +
     '<div class="card"><div class="card-body">' +
       '<div class="entry-grid"><label class="fld"><span>الاسم</span><input id="nt-name" placeholder="مثال: كبس حراري"></label>' +
-      '<label class="fld wide"><span>المراحل بالترتيب (فاصلة بينهم)</span><input id="nt-stages" placeholder="تصميم, طباعه, كبس, تسليم"></label></div>' +
+      '<label class="fld wide"><span>المراحل بالترتيب (فاصلة بينهم)</span><input id="nt-stages" placeholder="تصميم, استقبال, تصوير, طباعه, كبس, تقطيع, تغطيه, تسليم"></label></div>' +
       '<div class="hint" style="margin-top:6px">المراحل المتاحة: ' + activeStages().map(function (s) { return esc(s.name); }).join(' · ') + '</div>' +
       '<div class="entry-foot"><button class="btn primary" data-act="type-new">إضافة</button><span class="err" id="nt-err"></span></div>' +
     '</div></div>';
@@ -3568,7 +3568,7 @@ function viewTeam() {
 }
 
 function viewSettings() {
-  var stageRows = activeStages().map(function (s) {
+  var stageRows = planStages().map(function (s) {
     var owner = db.settings.stageOwner[s.key] || '';
     return '<div class="srow"><span class="srow-name">' + esc(s.name) + '</span>' +
       '<input class="num-in" type="number" min="1" value="' + stuckHours(s.key) + '" data-act="stuck-hours" data-id="' + s.key + '" title="حد التأخير بالساعات">' +
@@ -3993,7 +3993,7 @@ function editItemModal(id) {
     '<label class="fld"><span>الرمز</span><input id="ei-sym" dir="ltr" value="' + esc(it.sym || '') + '"></label>' +
     '<label class="fld"><span>المجموعة</span><select id="ei-group">' + groupOptions(it.groupId) + '</select></label>' +
     '<label class="fld"><span>المجموعة الفرعية</span><select id="ei-sub">' + subgroupOptions(it.groupId, it.subgroupId) + '</select></label>' +
-    '<label class="fld wide"><span>خطة المراحل (أسماء المراحل بالترتيب، فاضية = بدون مراحل)</span><input id="ei-plan" value="' + esc((it.plan || []).map(stageName).join(', ')) + '"></label></div>',
+    '<label class="fld wide"><span>خطة المراحل — بالترتيب، فاضية = بدون مراحل (المتاح: ' + planStages().map(function (x) { return esc(x.name); }).join(' · ') + ')</span><input id="ei-plan" value="' + esc((it.plan || []).map(stageName).join(', ')) + '"></label></div>',
     '<button class="btn primary" data-act="item-save" data-id="' + it.id + '">حفظ</button>' +
     '<button class="btn" data-act="modal-close">إلغاء</button>');
 }
@@ -4927,7 +4927,8 @@ function handleAct(act, el, ev) {
       var keys = [];
       val('nt-stages').split(/[,،]/).forEach(function (part) {
         var t = part.trim(); if (!t) return;
-        for (var i = 0; i < STAGES.length; i++) if (STAGES[i].name === t || STAGES[i].key === t) { keys.push(STAGES[i].key); return; }
+        var ps = planStages();
+        for (var i = 0; i < ps.length; i++) if (ps[i].name === t || ps[i].key === t) { keys.push(ps[i].key); return; }
       });
       if (!keys.length) keys = ['design', 'deliver'];
       db.jobTypes.push({ id: uid('j-'), name: name, stages: keys });
@@ -5070,7 +5071,8 @@ function handleAct(act, el, ev) {
       var keys = [];
       planTxt.split(/[,،]/).forEach(function (part) {
         var t = part.trim(); if (!t) return;
-        for (var z = 0; z < STAGES.length; z++) if (STAGES[z].name === t || STAGES[z].key === t) { keys.push(STAGES[z].key); return; }
+        var ps2 = planStages();
+        for (var z = 0; z < ps2.length; z++) if (ps2[z].name === t || ps2[z].key === t) { keys.push(ps2[z].key); return; }
       });
       ii.groupId = val('ei-group'); ii.subgroupId = val('ei-sub');
       ii.plan = keys;
@@ -6120,7 +6122,7 @@ function viewMachRep() {
       '<td>' + esc(cur ? stageName(cur) : 'خلص') + '</td>' +
       '<td>' + (l.done ? '<span class="badge teal">مقفول</span>' : '<span class="badge gold">شغّال</span>') + '</td></tr>';
   }).join('');
-  return '<div class="page-head"><div><h1>متابعة أوردرات المكن</h1><div class="sub">سطور المكن (طباعة · اوفست · تصوير · سي إن سي · اسطمبة) على قسم الطباعة</div></div>' +
+  return '<div class="page-head"><div><h1>متابعة أوردرات المكن</h1><div class="sub">سطور المكن (تصوير · طباعه) على قسم الطباعة</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-machrep">تصدير Excel</button></div>' +
     '<div class="card"><div class="card-body"><div class="entry-grid">' +
       rangeFields(machF, 'mc') +
