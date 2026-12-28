@@ -771,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3070';
+var BUILD_STAMP = 'v2026-12-28-3080';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3664,6 +3664,11 @@ function openModal(title, body, foot) {
     '</div></div>';
 }
 function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+function findDraftLine(lineId) {
+  var arr = (draft && draft.lines) || [];
+  for (var i = 0; i < arr.length; i++) if (arr[i].id === lineId) return { line: arr[i], idx: i };
+  return null;
+}
 function findLine(lineId) {
   for (var i = 0; i < db.orders.length; i++) {
     var o = db.orders[i];
@@ -4325,11 +4330,29 @@ function handleAct(act, el, ev) {
     }
     case 'line-del': {
       if (!isManager()) { toast('حذف السطر للمدير بس'); return; }
-      var hd = findLine(id); if (!hd) return;
+      var hdd = findDraftLine(id);
+      if (hdd) {
+        openModal('حذف سطر',
+          '<div class="hint">هتشيل «' + esc(hdd.line.itemName || '') + '» من الطلبية اللي بتكتبها.</div>',
+          '<button class="btn danger" data-act="draft-del-yes" data-id="' + hdd.line.id + '">احذف</button>' +
+          '<button class="btn" data-act="modal-close">إلغاء</button>');
+        return;
+      }
+      var hd = findLine(id); if (!hd) { toast('السطر مش موجود'); return; }
       openModal('حذف سطر',
         '<div class="hint">هتشيل «' + esc(hd.line.itemName) + '» من طلبية ' + hd.order.no + ' خالص — من الإجمالي ومن طوابير المراحل.</div>',
         '<button class="btn danger" data-act="line-del-yes" data-id="' + hd.line.id + '">احذف</button>' +
         '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'draft-del-yes': {
+      if (!isManager()) { toast('حذف السطر للمدير بس'); closeModal(); return; }
+      var dd = findDraftLine(id);
+      if (!dd) { closeModal(); render(); return; }
+      var nm = dd.line.itemName || '';
+      draft.lines.splice(dd.idx, 1);
+      saveDraft(); closeModal(); render();
+      toast('اتشال «' + nm + '»' + (draft.lines.length ? '' : ' — الطلبية بقت من غير سطور'));
       break;
     }
     case 'line-del-yes': {
@@ -4339,10 +4362,7 @@ function handleAct(act, el, ev) {
       var idx2 = arr.indexOf(hd2.line);
       if (idx2 >= 0) arr.splice(idx2, 1);
       audit(hd2.order, 'حذف سطر: ' + hd2.line.itemName);
-      if (!arr.length) {
-        var oi = db.orders.indexOf(hd2.order);
-        if (oi >= 0) db.orders.splice(oi, 1);
-      }
+      if (!arr.length) { hd2.order.lines = []; hd2.order.noLines = true; }
       save(); closeModal(); render(); toast('اتحذف السطر');
       break;
     }
