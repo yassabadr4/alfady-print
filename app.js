@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3390';
+var BUILD_STAMP = 'v2026-12-28-3430';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1326,7 +1326,7 @@ var TABS = [
   ['#/orders', 'الطلبيات', 'orders'],
   ['#/new', 'جديدة', 'new'],
   ['#/stages', 'المراحل', 'stages'],
-  ['#/board', 'المتابعة', 'board']
+  ['#/cash', 'الخزنة', 'cash']
 ];
 var DATA_TABS = [
   ['#/customers', 'العملاء', 'customers'],
@@ -1401,50 +1401,119 @@ function menuSheetHTML() {
       '<div class="menu-body">' + html + '</div>' +
     '</div></div>';
 }
+var SIDE_GROUPS = [
+  { t: 'الرئيسية', items: [['#/home', 'لوحة التحكم', 'home', ['home']]] },
+  { t: 'التصنيع والشغل', items: [
+    ['#/stages', 'المراحل', 'stages', ['stages', 'stage', 'box']],
+    ['#/workshop', 'شاشة الورشة', 'workshop', ['workshop']],
+    ['#/board', 'متابعة الشغل', 'board', ['board']],
+    ['#/docs', 'المستندات', 'docs', ['docs', 'doc']]
+  ] },
+  { t: 'الطلبيات', items: [
+    ['#/new', 'طلبية جديدة', 'new', ['new']],
+    ['#/orders', 'الطلبيات', 'orders', ['orders', 'order', 'print']],
+    ['#/movement', 'حركة الطلبيات', 'movement', ['movement']],
+    ['#/waiting', 'انتظار عميل', 'waiting', ['waiting']]
+  ] },
+  { t: 'البيانات', items: [
+    ['#/customers', 'العملاء', 'customers', ['customers', 'customer', 'custprint']],
+    ['#/items', 'الأصناف', 'items', ['items']],
+    ['#/types', 'أنواع الشغل', 'types', ['types']],
+    ['#/dirs', 'الدلائل', 'dirs', ['dirs', 'dir']],
+    ['#/team', 'الفريق والحسابات', 'team', ['team']],
+    ['#/settings', 'الإعدادات', 'settings', ['settings']]
+  ] },
+  { t: 'التقارير', items: [
+    ['#/reports', 'التقارير', 'reports', ['reports']],
+    ['#/done', 'خلصوا', 'done', ['done']],
+    ['#/custdel', 'تسليم العملاء', 'custdel', ['custdel']],
+    ['#/daysum', 'ملخص اليوم', 'daysum', ['daysum']],
+    ['#/printrep', 'تقرير الطباعة', 'printrep', ['printrep']],
+    ['#/machrep', 'تقرير المكن', 'machrep', ['machrep']],
+    ['#/itemrep', 'تحليل الأصناف', 'itemrep', ['itemrep']]
+  ] },
+  { t: 'المالية', items: [
+    ['#/cash', 'الخزنة والكاشير', 'cash', ['cash']],
+    ['#/close', 'تقفيل اليوم', 'close', ['close', 'closeprint']]
+  ] },
+  { t: 'الإدارة', items: [
+    ['#/mizimp', 'استيراد الميزان', 'mizimp', ['mizimp']],
+    ['#/audit', 'سجل الحركة', 'audit', ['audit']]
+  ] }
+];
+function sideIcon(k) {
+  if (ICONS[k]) return ICONS[k];
+  var generic = {
+    customers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>',
+    items: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>',
+    workshop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V9l7-5 7 5v12"/><path d="M9 21v-6h6v6"/></svg>',
+    board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16"/></svg>',
+    movement: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>',
+    waiting: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    types: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h7"/></svg>',
+    dirs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+    team: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 11a3 3 0 1 0 0-6"/><path d="M17 20a5.5 5.5 0 0 0-2-4.3"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.5-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11a2 2 0 1 1 0 4Z"/></svg>',
+    reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V6a2 2 0 0 1 2-2h9l5 5v11a2 2 0 0 1-2 2Z"/><path d="M8 13h8M8 17h5"/></svg>',
+    done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+    custdel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v8H3z"/><path d="M14 10h4l3 3v2h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg>',
+    daysum: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
+    printrep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M7 16h10v5H7z"/></svg>',
+    machrep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>',
+    itemrep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><rect x="7" y="12" width="3" height="7"/><rect x="12" y="8" width="3" height="11"/><rect x="17" y="14" width="3" height="5"/></svg>',
+    cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l4 4v14H5z"/><path d="M9 13l2 2 4-4"/></svg>',
+    mizimp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M4 19h16"/></svg>',
+    audit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>'
+  };
+  return generic[k] || generic.items;
+}
+function sideHTML() {
+  var groups = SIDE_GROUPS.map(function (g) {
+    var items = g.items.filter(function (it) { return hashAllowed(it[0]); });
+    if (!items.length) return '';
+    var links = items.map(function (it) {
+      var active = it[3].indexOf(route.name) >= 0;
+      return '<a href="' + it[0] + '" class="side-link' + (active ? ' on' : '') + '">' +
+        '<i class="si">' + sideIcon(it[2]) + '</i><span>' + esc(it[1]) + '</span></a>';
+    }).join('');
+    return '<div class="side-group"><div class="side-title">' + esc(g.t) + '</div>' + links + '</div>';
+  }).join('');
+  return '<aside class="side">' +
+      '<a class="side-brand" href="#/home"><span class="sb-mark">ف</span>' +
+        '<span class="sb-txt"><b>' + esc(db.settings.shop) + '</b><i>فرع ' + esc(db.settings.branch) + '</i></span></a>' +
+      '<nav class="side-nav">' + groups + '</nav>' +
+      '<div class="side-foot">' + esc(userName()) + '<i>' + esc(myPerms().map(roleLabel).join(' + ') || 'بدون دور') + '</i></div>' +
+    '</aside>';
+}
 function navHTML() {
   var on = route.name;
-  var navList = NAV.slice();
-  if (isManager()) navList.splice(navList.length - 1, 0, ['#/team', 'الحسابات', 'team']);
-  var navList2 = navList.filter(function (it) { return hashAllowed(it[0]); });
-  var links = navList2.map(function (it) {
-    var active = it[2] === on || (it[2] === 'team' && on === 'team') || (it[2] === 'orders' && on === 'order') ||
-      (it[2] === 'stages' && on === 'stage') || (it[2] === 'box' && false) ||
-      (it[2] === 'data' && ['customers', 'items', 'types', 'team', 'settings'].indexOf(on) >= 0);
-    return '<a href="' + it[0] + '" class="' + (active ? 'on' : '') + '">' + it[1] + '</a>';
-  }).join('') + (isManager() ? '' : myStageScreens().filter(function (k) {
-    var bxs = null;
-    for (var bi = 0; bi < BOXES.length; bi++) if (BOXES[bi].stage === k) bxs = BOXES[bi];
-    return !bxs;
-  }).map(function (k) {
-    return '<a href="#/stage/' + k + '" class="' + (route.name === 'stage' && route.id === k ? 'on' : '') + '">' + esc(stageName(k)) + '</a>';
-  }).join(''));
   var users = '<option value="all"' + (viewAs() === 'all' ? ' selected' : '') + '>كل المصممين</option>' +
     designers().map(function (u) {
       return '<option value="' + esc(u.name) + '"' + (u.name === viewAs() ? ' selected' : '') + '>' + esc(u.name) + '</option>';
     }).join('');
   var un = unreadCount();
-  return '<header class="topbar">' +
+  var crumb = sideCrumb();
+  return sideHTML() +
+    '<header class="topbar">' +
       '<div class="topbar-row">' +
-        '<a class="brand" href="#/home"><span class="brand-mark">ف</span>' +
-          '<span class="brand-txt"><b>' + esc(db.settings.shop) + '</b>' +
-          '<i>فرع ' + esc(db.settings.branch) + '</i></span></a>' +
+        '<button class="icon-btn menu-btn" data-act="menu-open" aria-label="القائمة" title="القائمة">' +
+          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>' +
+        '<div class="crumb">' + crumb + '</div>' +
         '<div class="top-search"><input id="g-search" placeholder="دور برقم الطلبية أو العميل أو الموبايل" autocomplete="off"></div>' +
-        '<a class="icon-btn" href="#/notifs" aria-label="التنبيهات">' +
+        '<div class="grow"></div>' +
+        '<span class="tb-chip"><b>' + dmy(todayISO()) + '</b></span>' +
+        '<span class="tb-chip tb-branch">فرع ' + esc(db.settings.branch) + '</span>' +
+        '<span class="tb-status"><i class="dot-ok"></i> متصل</span>' +
+        '<a class="icon-btn" href="#/notifs" aria-label="التنبيهات" title="التنبيهات">' +
           '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>' +
           (un ? '<span class="dot">' + un + '</span>' : '') + '</a>' +
         (isManager()
           ? '<label class="user-pick"><select data-act="set-user" aria-label="المصمم">' + users + '</select></label>'
-          : '<span class="whoami"><b>' + esc(userName()) + '</b><i>' + esc(myPerms().map(roleLabel).join(' + ')) + '</i></span>') +
-        (isManager()
-          ? '<a class="icon-btn" href="#/team" aria-label="الحسابات" title="الحسابات">' +
-            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13A4 4 0 0 1 16 11"/></svg></a>'
           : '') +
-        '<button class="icon-btn menu-btn" data-act="menu-open" aria-label="القائمة" title="القائمة">' +
-          '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>' +
         '<button class="icon-btn" data-act="logout" aria-label="خروج" title="خروج">' +
           '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 17l5-5-5-5"/><path d="M20 12H9"/><path d="M12 19H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/></svg></button>' +
       '</div>' +
-      '<nav class="nav">' + links + '</nav>' +
     '</header>' +
     '<nav class="tabbar">' + tabsForMe().map(function (t) {
       var active = t[2] === on || (t[2] === 'orders' && on === 'order') || (t[2] === 'stages' && on === 'stage') ||
@@ -1454,8 +1523,24 @@ function navHTML() {
         return '<a href="' + t[0] + '" class="tab-add" aria-label="طلبية جديدة"><span>' + ICONS.new + '</span></a>';
       }
       return '<a href="' + t[0] + '" class="' + (active ? 'on' : '') + '">' +
-        '<i class="ti">' + ICONS[t[2]] + '</i><span class="tl">' + t[1] + '</span></a>';
-    }).join('') + '</nav>';
+        '<i class="ti">' + (ICONS[t[2]] || sideIcon(t[2])) + '</i><span class="tl">' + t[1] + '</span></a>';
+    }).join('') +
+    '<button class="tab-more" data-act="menu-open" aria-label="المزيد">' +
+      '<i class="ti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></i>' +
+      '<span class="tl">المزيد</span></button>' +
+    '</nav>';
+}
+function sideCrumb() {
+  var names = { home: 'لوحة التحكم', orders: 'الطلبيات', order: 'طلبية', new: 'طلبية جديدة', stages: 'المراحل',
+    stage: 'مرحلة', box: 'صندوق', workshop: 'الورشة', board: 'متابعة الشغل', docs: 'المستندات',
+    customers: 'العملاء', customer: 'عميل', items: 'الأصناف', types: 'أنواع الشغل', team: 'الفريق',
+    settings: 'الإعدادات', reports: 'التقارير', done: 'خلصوا', cash: 'الخزنة', close: 'تقفيل اليوم',
+    movement: 'حركة الطلبيات', waiting: 'انتظار عميل', notifs: 'التنبيهات', search: 'بحث',
+    mizimp: 'استيراد الميزان', audit: 'سجل الحركة', daysum: 'ملخص اليوم', printrep: 'تقرير الطباعة',
+    machrep: 'تقرير المكن', itemrep: 'تحليل الأصناف', custdel: 'تسليم العملاء', dirs: 'الدلائل', dir: 'دليل' };
+  var here = names[route.name] || 'الرئيسية';
+  if (route.name === 'stage' && route.id) here = stageName(route.id);
+  return '<a href="#/home">الرئيسية</a><span class="sep">/</span><b>' + esc(here) + '</b>';
 }
 function tabsForMe() {
   var boxes = myBoxes();
@@ -1651,16 +1736,35 @@ function viewHome() {
         (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '') + '</span></a>';
   }).join('');
 
+  var kpiOwed = isManager() ? money(due) : '—';
+  var kpiToday = today.length;
+  var kpiCash = money(takingsOn(todayISO()));
+  var queueTotal = 0;
+  Object.keys(counts).forEach(function (k) { queueTotal += counts[k] || 0; });
+  var KPI_ICONS = {
+    money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    orders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+    cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v10H3z"/><path d="M7 12h.01M12 9.5v5M17 12h.01"/></svg>',
+    queue: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 12 4l9 4.5v7L12 20l-9-4.5v-7Z"/><path d="M3 8.5 12 13l9-4.5"/><path d="M12 13v7"/></svg>'
+  };
+  function kpiCard(icon, title, value, sub, cls) {
+    return '<div class="kpi ' + (cls || '') + '">' +
+      '<div class="kpi-ic">' + icon + '</div>' +
+      '<div class="kpi-body"><div class="kpi-t">' + esc(title) + '</div>' +
+        '<div class="kpi-v">' + value + '</div>' +
+        '<div class="kpi-s">' + esc(sub) + '</div></div></div>';
+  }
   return '' +
-    '<div class="hero">' +
-      '<div class="hero-main"><div class="hero-n">' + open.length + '</div>' +
-        '<div class="hero-l">سطر شغّال دلوقتي</div></div>' +
-      '<div class="hero-side">' +
-        '<div><b>' + today.length + '</b><span>طلبية النهاردة</span></div>' +
-        (isManager()
-          ? '<div><b>' + money(due) + '</b><span>مستحق على العملاء</span></div>'
-          : '<div><b>' + open.filter(function (x) { return x.line.designer === userName(); }).length + '</b><span>شغل متسجل عليك</span></div>') +
-      '</div>' +
+    '<div class="hero2">' +
+      '<div class="hero2-txt"><h2>أهلاً بيك يا ' + esc(userName().split(' ')[0]) + '</h2>' +
+        '<p>' + esc(db.settings.shop) + ' — كل الشغل والفلوس في مكان واحد.</p></div>' +
+      (isManager() ? '<a class="btn light" href="#/new">+ طلبية جديدة</a>' : '<a class="btn light" href="#/stages">المراحل</a>') +
+    '</div>' +
+    '<div class="kpis">' +
+      kpiCard(KPI_ICONS.money, 'متبقي على العملاء', kpiOwed, 'إجمالي المديونيات', 'k-money') +
+      kpiCard(KPI_ICONS.orders, 'طلبيات النهاردة', kpiToday, dmy(todayISO()), 'k-orders') +
+      kpiCard(KPI_ICONS.cash, 'تحصيل النهاردة', kpiCash, 'دفعات مسجلة', 'k-cash') +
+      kpiCard(KPI_ICONS.queue, 'الشغل الواقف', queueTotal, 'سطر في كل الصناديق', 'k-queue') +
     '</div>' +
     (stopped.length ? '<div class="note">فيه ' + stopped.length + ' طلبية موقوفة. <a href="#/orders">شوفها</a></div>' : '') +
     (boxRows ? '<div class="sec"><h2>الصناديق بتاعتك</h2><span class="sec-sub">اضغط على الصندوق تشوف اللي مستني</span></div>' +
