@@ -818,6 +818,59 @@ function myPerms() {
 function hasPerm(p) { var ps = myPerms(); return ps.indexOf('manager') >= 0 || ps.indexOf(p) >= 0; }
 function myBoxes() { return BOXES.filter(function (b) { return hasPerm(b.perm); }); }
 function boxByKey(k) { for (var i = 0; i < BOXES.length; i++) if (BOXES[i].key === k) return BOXES[i]; return null; }
+/* --------------------- خريطة الشاشات لكل دور ---------------------
+   '*' = كل الأدوار. الشاشات اللي مش مذكورة = المدير بس. */
+var SCREEN_ROLES = {
+  home: ['*'], order: ['*'], print: ['*'], notifs: ['*'], search: ['*'], status: ['*'],
+  new: ['code'],
+  orders: ['code', 'deliver'],
+  customers: ['deliver'], customer: ['deliver'], custprint: ['deliver'],
+  waiting: ['code', 'deliver'],
+  workshop: ['designer', 'print', 'press', 'cut', 'cnc', 'store', 'deliver'],
+  stages: [],
+  stage: 'STAGE',
+  box: 'BOX',
+  board: [], reports: [], movement: [], docs: ['print'],
+  done: [], custdel: [], daysum: [], printrep: [], machrep: [],
+  close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
+  cash: ['deliver']
+};
+var STAGE_ROLE = {
+  design: 'designer', print: 'print', press: 'press', cut: 'cut',
+  cnc: 'cnc', mold: 'cnc', store: 'store', deliver: 'deliver',
+  send: 'code', receive: 'code', zankat: 'code'
+};
+function canSee(name, id) {
+  if (name === 'status') return true;
+  if (!auth.user) return name === 'home';
+  var roles = myPerms();
+  if (roles.indexOf('manager') >= 0) return true;
+  if (name === 'stage') { var r = STAGE_ROLE[id]; return !!r && roles.indexOf(r) >= 0; }
+  if (name === 'box') { var b = boxByKey(id); return !!b && hasPerm(b.perm); }
+  var allow = SCREEN_ROLES[name];
+  if (allow === 'STAGE') { var r2 = STAGE_ROLE[id]; return !!r2 && roles.indexOf(r2) >= 0; }
+  if (allow === 'BOX') { var b2 = boxByKey(id); return !!b2 && hasPerm(b2.perm); }
+  if (!allow || !allow.length) return false;
+  if (allow.indexOf('*') >= 0) return true;
+  for (var i = 0; i < allow.length; i++) if (roles.indexOf(allow[i]) >= 0) return true;
+  return false;
+}
+function stageKeyOfRole(r) {
+  var k = { designer: 'design', print: 'print', press: 'press', cut: 'cut', cnc: 'cnc', store: 'store', deliver: 'deliver', code: 'receive' };
+  return k[r] || '';
+}
+function myStageScreens() {
+  var roles = myPerms(), out = [];
+  roles.forEach(function (r) { var k = stageKeyOfRole(r); if (k && out.indexOf(k) < 0) out.push(k); });
+  return out;
+}
+function hashAllowed(h) {
+  var x = String(h || '').replace(/^#\/?/, '').split('/');
+  return canSee(x[0] || 'home', x[1] || null);
+}
+function noAccessHTML() {
+  return '<div class="card"><div class="card-body empty">الشاشة دي مش من دورك.<br><a href="#/home">رجوع للرئيسية</a></div></div>';
+}
 function userName() { var a = currentAccount(); if (a) return a.name; return db.settings.currentUser || '—'; }
 function viewAs() {
   var a = currentAccount();
@@ -826,7 +879,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3160';
+var BUILD_STAMP = 'v2026-12-28-3190';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1217,6 +1270,7 @@ var ICONS = {
   box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 12 4l9 4.5v7L12 20l-9-4.5v-7Z"/><path d="M3 8.5 12 13l9-4.5"/><path d="M12 13v7"/></svg>',
   board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>'
 };
+ICONS.stage = ICONS.stages;
 var TABS = [
   ['#/home', 'الرئيسية', 'home'],
   ['#/orders', 'الطلبيات', 'orders'],
@@ -1244,7 +1298,11 @@ function menuSheetHTML() {
   daily.push(['#/waiting', 'انتظار عميل', waitOpen().length ? String(waitOpen().length) : '', 'waiting']);
   groups.push(['الشغل اليومي', daily]);
 
-  var stages = [['#/stages', 'كل المراحل', '', 'stages']];
+  var stages = [];
+  if (isManager()) stages.push(['#/stages', 'كل المراحل', '', 'stages']);
+  if (!isManager()) {
+    myStageScreens().forEach(function (k) { stages.push(['#/stage/' + k, stageName(k), String(stageCounts()[k] || ''), 'stage']); });
+  }
   boxes.forEach(function (bx) {
     var n = boxQueue(bx.stage).length;
     stages.push(['#/box/' + bx.key, 'صندوق ' + bx.name, n ? String(n) : '', 'box-' + bx.key]);
@@ -1271,7 +1329,7 @@ function menuSheetHTML() {
 
   var on = route.name;
   var html = groups.map(function (g) {
-    var items = g[1].map(function (it) {
+    var items = g[1].filter(function (it) { return hashAllowed(it[0]); }).map(function (it) {
       var active = it[3] === on || (it[3] === 'orders' && on === 'order') || (it[3] === 'stages' && on === 'stage') ||
         (it[3] === 'box-' + route.id && on === 'box') || (it[3] === 'data' && ['customers', 'items', 'types'].indexOf(on) >= 0);
       return '<a class="menu-item' + (active ? ' on' : '') + '" href="' + it[0] + '">' +
@@ -1289,20 +1347,19 @@ function navHTML() {
   var on = route.name;
   var navList = NAV.slice();
   if (isManager()) navList.splice(navList.length - 1, 0, ['#/team', 'الحسابات', 'team']);
-  var links = navList.filter(function (it) {
-    if (it[2] === 'receive') return hasPerm('code');
-    if (it[2] === 'print') return hasPerm('print');
-    if (it[2] === 'deliver') return hasPerm('deliver');
-    if (isManager()) return true;
-    if (it[2] === 'reports' || it[2] === 'data' || it[2] === 'team') return false;
-    if (it[2] === 'new') return false;
-    return true;
-  }).map(function (it) {
+  var navList2 = navList.filter(function (it) { return hashAllowed(it[0]); });
+  var links = navList2.map(function (it) {
     var active = it[2] === on || (it[2] === 'team' && on === 'team') || (it[2] === 'orders' && on === 'order') ||
       (it[2] === 'stages' && on === 'stage') || (it[2] === 'box' && false) ||
       (it[2] === 'data' && ['customers', 'items', 'types', 'team', 'settings'].indexOf(on) >= 0);
     return '<a href="' + it[0] + '" class="' + (active ? 'on' : '') + '">' + it[1] + '</a>';
-  }).join('');
+  }).join('') + (isManager() ? '' : myStageScreens().filter(function (k) {
+    var bxs = null;
+    for (var bi = 0; bi < BOXES.length; bi++) if (BOXES[bi].stage === k) bxs = BOXES[bi];
+    return !bxs;
+  }).map(function (k) {
+    return '<a href="#/stage/' + k + '" class="' + (route.name === 'stage' && route.id === k ? 'on' : '') + '">' + esc(stageName(k)) + '</a>';
+  }).join(''));
   var users = '<option value="all"' + (viewAs() === 'all' ? ' selected' : '') + '>كل المصممين</option>' +
     designers().map(function (u) {
       return '<option value="' + esc(u.name) + '"' + (u.name === viewAs() ? ' selected' : '') + '>' + esc(u.name) + '</option>';
@@ -1344,10 +1401,17 @@ function navHTML() {
 }
 function tabsForMe() {
   var boxes = myBoxes();
-  if (isManager() || !boxes.length) return TABS;
-  var out = TABS.filter(function (t) { return t[2] !== 'stages'; });
-  var bx = boxes[0];
-  out.splice(3, 0, ['#/box/' + bx.key, bx.name, 'box']);
+  var out;
+  if (isManager()) out = TABS.filter(function (t) { return hashAllowed(t[0]); });
+  else {
+    out = TABS.filter(function (t) { return t[2] !== 'stages' && hashAllowed(t[0]); });
+    var bx = boxes[0];
+    if (bx) out.splice(Math.min(3, out.length), 0, ['#/box/' + bx.key, bx.name, 'box']);
+    else {
+      var sk = myStageScreens()[0];
+      if (sk) out.splice(Math.min(3, out.length), 0, ['#/stage/' + sk, stageName(sk), 'stage']);
+    }
+  }
   return out;
 }
 function dataTabsHTML() {
@@ -1428,8 +1492,8 @@ function render() {
     loadStatus(route.id, route.sub);
     return;
   }
-  if (auth.user && !isManager() && ['customers', 'customer', 'custprint', 'items', 'types', 'team', 'settings', 'done', 'custdel', 'daysum', 'printrep', 'machrep', 'dirs', 'dir'].indexOf(route.name) >= 0) {
-    document.getElementById('app').innerHTML = navHTML() + '<main class="page"><div class="card"><div class="card-body empty">الشاشة دي للمدير بس.</div></div></main>';
+  if (auth.user && !canSee(route.name, route.id)) {
+    document.getElementById('app').innerHTML = navHTML() + '<main class="page">' + noAccessHTML() + '</main>' + (menuOpen ? menuSheetHTML() : '');
     return;
   }
   if (!auth.user) {
