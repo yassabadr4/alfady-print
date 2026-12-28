@@ -117,6 +117,9 @@ var KEY = 'alfady.v3';
 // paused on purpose until Yassa decides how the shop data is protected.
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
 var SYNC_URL = 'https://script.google.com/macros/s/AKfycbw9OcvgHmW0uof5AqSQxtHjlM_jUrbAno1rUpEa918jUMgyiZHwpx6oNkNO-aaL2HnT/exec';
+var dataReady = true;      /* بنسمح بالكتابة بس بعد ما بيانات المصنع توصل */
+var dataLoading = false;
+var dataFailed = false;
 var TOKEN_KEY = 'alfady.token';
 var auth = { token: '', user: null, accounts: -1 };
 function api(action, extra) {
@@ -600,6 +603,7 @@ function saveLocal() {
   idbSet('dbAt', Date.now());
 }
 function save() {
+  if (!dataReady) { try { toast('لسه بيحمّل بيانات المصنع — استنى لحظة'); } catch (e0) {} return; }
   saveLocal();
   if (auth.token) { clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 700); }
 }
@@ -929,7 +933,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3570';
+var BUILD_STAMP = 'v2026-12-28-3610';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1232,6 +1236,8 @@ function fullSave() {
   }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
 }
 function pushNow() {
+  if (!dataReady) return;
+  if (db && db._isSeed) return;   /* بيانات تجريبية — مش بتترفع على المتجر أبدًا */
   if (!auth.token) return;
   if (!syncSnap) snapSet();
   var baseNow = snapParts();
@@ -1654,6 +1660,17 @@ function render() {
       return;
     }
     document.getElementById('app').innerHTML = loginHTML(loginErr);
+    return;
+  }
+  if (!dataReady) {
+    document.getElementById('app').innerHTML = '<main class="page"><div class="loadgate">' +
+      '<div class="spin"></div>' +
+      '<b>' + (dataFailed ? 'مش قادر أجيب بيانات المصنع' : 'بيتم تحميل بيانات المصنع…') + '</b>' +
+      '<span>' + (dataFailed
+        ? 'النت فصل أو السيرفر اتأخر. مفيش حاجة هتتكتب على المتجر لحد ما البيانات توصل.'
+        : 'لحظة واحدة، بنجيب آخر نسخة من السيرفر. الشاشة مقفولة عشان مفيش حاجة تتكتب بالغلط.') + '</span>' +
+      (dataFailed ? '<button class="btn primary" data-act="retry-pull">إعادة المحاولة</button>' : '') +
+      '</div></main>';
     return;
   }
   var printOnly = route.name === 'print';
@@ -2214,6 +2231,7 @@ function viewOrder(id) {
           : '<button class="btn" data-act="order-rush" data-id="' + o.id + '">' + (o.rush ? 'شيل الاستعجال' : 'مستعجل') + '</button>' +
             (ready ? '<button class="btn gold" data-act="wa-ready" data-id="' + o.id + '">بلّغ إنه جاهز</button>' : '') +
             '<button class="btn danger" data-act="order-stop" data-id="' + o.id + '">وقف الطلبية</button>')) +
+      (isManager() ? '<button class="btn danger" data-act="order-del-ask" data-id="' + o.id + '">حذف الطلبية</button>' : '') +
     '</div>' +
     (o.stopped ? '<div class="note red">الطلبية موقوفة — مش بتظهر في طابور المراحل.</div>' : '') +
     (docsOfOrder(o).length
@@ -4659,6 +4677,11 @@ function handleAct(act, el, ev) {
       toast('اتضاف: ' + r.line.itemName + ' — ' + money(num(r.line.qty) * num(r.line.price)));
       break;
     }
+    case 'retry-pull': {
+      dataLoading = true; dataFailed = false; render();
+      pullSession(2);
+      break;
+    }
     case 'draft-save': {
       syncDraftHeader();
       if (!draft.lines.length) { toast('ضيف سطر واحد على الأقل'); return; }
@@ -4938,6 +4961,33 @@ function handleAct(act, el, ev) {
       audit(hs.order, 'تعديل سطر: ' + ls.itemName + ' — كمية ' + money(ls.qty) + (ls.price == null ? '' : ' × ' + money(ls.price)));
       save(); closeModal(); render();
       toast('اتحفظ' + (dropped.length ? ' · اتشالت من الخطة: ' + dropped.map(stageName).join('، ') : ''));
+      break;
+    }
+    case 'order-del-ask': {
+      if (!isManager()) { toast('الحذف للمدير بس'); return; }
+      var odq = byId(db.orders, id); if (!odq) return;
+      openModal('حذف طلبية ' + odq.no,
+        '<div class="note red">الطلبيه هتتشال نهائي من المتجر (العميل والصنف مش بيتأثروا). عشان تأكد، اكتب رقم الطلبية <b>' + odq.no + '</b> في الخانة.</div>' +
+        '<label class="fld wide" style="margin-top:10px"><span>رقم الطلبية</span><input id="del-no" inputmode="numeric" placeholder="' + odq.no + '"></label>' +
+        '<div class="hint">هيتسجل في الأوديت: مين حذف وإمتى.</div>',
+        '<button class="btn danger" data-act="order-del-yes" data-id="' + odq.id + '">امسح الطلبية نهائي</button>');
+      break;
+    }
+    case 'order-del-yes': {
+      if (!isManager()) { toast('الحذف للمدير بس'); closeModal(); return; }
+      var ody = byId(db.orders, id); if (!ody) { closeModal(); return; }
+      if (String(val('del-no')).trim() !== String(ody.no)) { toast('رقم الطلبية مش مطابق — اكتب ' + ody.no); return; }
+      db.deletedOrders = db.deletedOrders || [];
+      db.deletedOrders.push({
+        no: ody.no, id: ody.id, at: Date.now(), by: userName(),
+        total: orderTotal(ody), lines: (ody.lines || []).length, events: ody.events || []
+      });
+      if (db.deletedOrders.length > 500) db.deletedOrders = db.deletedOrders.slice(-500);
+      db.notifications = db.notifications || [];
+      db.notifications.unshift({ id: uid('n-'), at: Date.now(), text: 'اتشالت طلبية ' + ody.no + ' — ' + userName(), to: userName(), read: false });
+      if (db.notifications.length > 300) db.notifications.length = 300;
+      var oidx = db.orders.indexOf(ody); if (oidx >= 0) db.orders.splice(oidx, 1);
+      save(); closeModal(); go('#/orders'); toast('اتشالت طلبية ' + ody.no);
       break;
     }
     case 'line-del': {
@@ -5388,12 +5438,12 @@ function handleAct(act, el, ev) {
       captureAuthForm();
       var lu = val('lg-user').trim().toLowerCase(), lp = val('lg-pass');
       if (!lu || !lp) { loginErr = 'اكتب اسم المستخدم وكلمة السر'; render(); break; }
-      authBusy = true; loginErr = ''; render();
+      authBusy = true; loginErr = ''; dataReady = false; dataLoading = true; dataFailed = false; render();
       api('login', { username: lu, password: lp }).then(function (r) {
         authBusy = false;
         if (!r || !r.ok) {
           loginErr = (r && r.locked) ? ((r.error || 'الحساب مقفول') ) : ((r && r.error) || 'مش عارف ادخل');
-          render(); return;
+          dataReady = true; dataLoading = false; render(); return;
         }
         auth.token = r.token; tokenSet(r.token); auth.user = r.user; userSet(r.user); loginErr = '';
         authForm = { name: '', user: '', pass: '' };
@@ -5404,11 +5454,11 @@ function handleAct(act, el, ev) {
         } else if (r.user.roles && r.user.roles.length && !(tEnt.roles && tEnt.roles.length)) {
           tEnt.roles = r.user.roles.slice();
         }
-        if (r.db && r.db.orders) { adoptServerDb(r.db); }
-        else { pushNow(); }
+        if (r.db && r.db.orders) { adoptServerDb(r.db); dataReady = true; dataLoading = false; dataFailed = false; }
+        else { dataFailed = true; dataLoading = false; render(); return; }
         if (db._custLite) loadCustomers();
         go('#/home'); render(); toast('أهلاً ' + r.user.name);
-      }).catch(function (e) { authBusy = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
+      }).catch(function (e) { authBusy = false; dataReady = true; dataLoading = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
     case 'show-setup': captureAuthForm(); authShowSetup = true; loginErr = ''; render(); break;
@@ -6025,6 +6075,7 @@ function boot() {
   }
   db = load();
   snapSet();
+  dataReady = false; dataLoading = true; dataFailed = false;
   render();
   /* لو localStorage فشل (الميجا خلصت) بنجيب النسخة من IndexedDB */
   if (!db.orders || !db.orders.length) {
@@ -6035,7 +6086,7 @@ function boot() {
   /* لو فيه نسخة محفوظة حديثة جدًا مش محتاجين ننزّل 3 ميجا تاني */
   idbGet('dbAt', function (at) {
     var age = at ? (Date.now() - at) : Infinity;
-    if (age < 45000) { syncNote('شغال على آخر نسخة محفوظة'); return; }
+    if (age < 45000 && db && db.orders && db.orders.length) { syncNote('شغال على آخر نسخة محفوظة'); dataReady = true; dataLoading = false; render(); return; }
     pullSession(1);
   });
 }
@@ -6046,6 +6097,7 @@ function pullSession(tries) {
       userSet(res.user);
       if (res.db && res.db.orders) { adoptServerDb(res.db); }
       else { pushNow(); }
+      dataReady = true; dataLoading = false; dataFailed = false;
       if (db._custLite) loadCustomers();
       render();
       return;
@@ -6064,6 +6116,7 @@ function pullSession(tries) {
       return;
     }
     syncNote('مش قادر أجيب آخر البيانات — جرّب تحديث بعد شوية');
+    dataLoading = false; dataFailed = true; dataReady = false;
     render();
   }).catch(function () {
     syncNote('النت واقف — شغال على آخر نسخة محفوظة');
