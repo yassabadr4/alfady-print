@@ -892,3 +892,6 @@ body{font-size:15.5px}
 .mln .due b{color:var(--danger)}
 .mln .ok b{color:var(--ok)}
 @media (max-width:767px){ .mln{font-size:11.5px;gap:8px} }
+
+.k-done .kpi-ic{background:#e9f7ef;color:#1f9d55}
+.k-late .kpi-ic{background:#fdeceb;color:#c0392b}

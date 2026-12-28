@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3480';
+var BUILD_STAMP = 'v2026-12-28-3490';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1737,11 +1737,27 @@ function viewHome() {
       '<span class="orow-side">' + orderState(o) + '</span></a>';
   }).join('');
 
-  var kpiOwed = isManager() ? money(due) : '—';
   var kpiToday = today.length;
-  var kpiCash = money(takingsOn(todayISO()));
   var queueTotal = 0;
   Object.keys(counts).forEach(function (k) { queueTotal += counts[k] || 0; });
+  var tIso = todayISO();
+  /* طلبيات اتقفلت النهاردة: كل سطورها خلصت وآخر سطر اتقفل النهاردة */
+  var kpiDoneToday = 0;
+  db.orders.forEach(function (o) {
+    var ls = o.lines || [];
+    if (!ls.length) return;
+    var allDone = ls.every(function (l) { return l.done; });
+    if (!allDone) return;
+    var last = 0;
+    ls.forEach(function (l) { var t = tsMs(l.doneAt) || 0; if (t > last) last = t; });
+    if (last && isoLocal(last) === tIso) kpiDoneToday++;
+  });
+  /* متأخرة: سطور واقفة على نفس المرحلة أكتر من 7 أيام */
+  var kpiLate = orderLines().filter(function (x) {
+    if (x.line.done || x.order.stopped) return false;
+    if (!lineHasQueue(x)) return false;
+    return hoursInStage(x) > 168;
+  }).length;
   var KPI_ICONS = {
     money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
     orders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
@@ -1762,10 +1778,10 @@ function viewHome() {
       (isManager() ? '<a class="btn light" href="#/new">+ طلبية جديدة</a>' : '<a class="btn light" href="#/stages">المراحل</a>') +
     '</div>' +
     '<div class="kpis">' +
-      kpiCard(KPI_ICONS.money, 'متبقي على العملاء', kpiOwed, 'إجمالي المديونيات', 'k-money') +
       kpiCard(KPI_ICONS.orders, 'طلبيات النهاردة', kpiToday, dmy(todayISO()), 'k-orders') +
-      kpiCard(KPI_ICONS.cash, 'تحصيل النهاردة', kpiCash, 'دفعات مسجلة', 'k-cash') +
       kpiCard(KPI_ICONS.queue, 'الشغل الواقف', queueTotal, 'سطر في كل الصناديق', 'k-queue') +
+      kpiCard(KPI_ICONS.cash, 'طلبيات خلصت النهاردة', kpiDoneToday, 'اتقفلت النهاردة', 'k-done') +
+      kpiCard(KPI_ICONS.money, 'متأخرة', kpiLate, 'سطر واقف أكتر من 7 أيام', 'k-late') +
     '</div>' +
     (stopped.length ? '<div class="note">فيه ' + stopped.length + ' طلبية موقوفة. <a href="#/orders">شوفها</a></div>' : '') +
     (boxRows ? '<div class="sec"><h2>الصناديق بتاعتك</h2><span class="sec-sub">اضغط على الصندوق تشوف اللي مستني</span></div>' +
