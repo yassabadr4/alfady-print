@@ -12,12 +12,15 @@ var STAGES = [
   { key: 'receive', name: 'استقبال' },
   { key: 'zankat',  name: 'زنكات داخليه' },
   { key: 'mold',    name: 'اسطمبه' },
+  { key: 'cnc',     name: 'سي إن سي' },
   { key: 'film',    name: 'تصوير' },
+  { key: 'offset',  name: 'اوفست' },
   { key: 'print',   name: 'طباعه' },
   { key: 'cover',   name: 'تغطيه' },
   { key: 'press',   name: 'كبس' },
   { key: 'pressplace', name: 'مكان الكبس' },
   { key: 'cut',     name: 'تقطيع' },
+  { key: 'store',   name: 'مخزن' },
   { key: 'deliver', name: 'تسليم' }
 ];
 var EMPTY_PLAN_ITEMS = { '10': ['deliver'], '11': ['deliver'], '12': ['deliver'], '13': ['deliver'], '14': ['deliver'], '15': ['deliver'] };
@@ -768,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3030';
+var BUILD_STAMP = 'v2026-12-28-3040';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1922,6 +1925,19 @@ function viewOrder(id) {
     '<details class="fold"><summary>إضافة سطر للطلبية</summary>' +
       lineFormHTML().replace(/data-act="draft-add-line"/, 'data-act="order-add-line" data-id="' + o.id + '"') +
     '</details>' +
+    (o.lines && o.lines.length && isManager()
+      ? '<details class="fold"><summary>إضافة مرحلة لسطر (للمدير)</summary>' +
+          '<div class="card"><div class="card-body"><div class="entry"><div class="entry-grid">' +
+            '<label class="fld wide"><span>السطر</span><select id="as-line">' +
+              o.lines.map(function (l) { return '<option value="' + l.id + '">' + esc(l.itemName || '—') + ' — ' + money(l.qty) + '</option>'; }).join('') +
+            '</select></label>' +
+            '<label class="fld wide"><span>المرحلة</span><select id="as-stage">' +
+              STAGES.map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + '</option>'; }).join('') +
+            '</select></label>' +
+            '<button class="btn wide" data-act="order-add-stage" data-id="' + o.id + '">أضف المرحلة للسطر</button>' +
+          '</div></div></div></div>' +
+        '</details>'
+      : '') +
     '<details class="fold"><summary>سجل الحركة — مين عمل إيه وامتى</summary>' +
       '<div class="card"><div class="card-body"><ul class="audit">' + (auditHTML || '<li class="empty">مفيش حركة</li>') + '</ul></div></div>' +
     '</details>';
@@ -4327,6 +4343,26 @@ function handleAct(act, el, ev) {
       var v = num(val('dep-val'));
       audit(os2, 'العربون: ' + money(num(os2.deposit)) + ' ← ' + money(v));
       os2.deposit = v; save(); closeModal(); render(); toast('اتحفظ العربون');
+      break;
+    }
+    case 'order-add-stage': {
+      if (!isManager()) { toast('إضافة مرحلة للمدير بس'); return; }
+      var oa = byId(db.orders, id); if (!oa) return;
+      var lid = val('as-line'), st = val('as-stage');
+      var ln = (oa.lines || []).filter(function (x) { return x.id === lid; })[0];
+      if (!ln || !st) { toast('اختار السطر والمرحلة'); return; }
+      if ((ln.plan || []).indexOf(st) >= 0) { toast('المرحلة دي في الخطة أصلاً'); return; }
+      var curKey = (ln.plan || [])[ln.stageIdx];
+      var plan = (ln.plan || []).slice();
+      plan.push(st);
+      plan.sort(function (a, b) { return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99); });
+      ln.plan = plan;
+      ln.stageIdx = Math.max(0, plan.indexOf(curKey));
+      if (!ln.pending) ln.pending = lineOpenStages(ln);
+      if (ln.pending.indexOf(st) < 0) ln.pending.push(st);
+      if (ln.done) { ln.done = false; }
+      audit(oa, 'إضافة مرحلة «' + stageName(st) + '» لسطر «' + (ln.itemName || '') + '»');
+      save(); render(); toast('اتضافت «' + stageName(st) + '» — هتظهر في طابور المرحلة');
       break;
     }
     case 'wa-slip': {
