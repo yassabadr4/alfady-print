@@ -524,6 +524,10 @@ function orderTotal(o) {
   (o.lines || []).forEach(function (l) { if (l.price == null) return; t += num(l.qty) * num(l.price); });
   return t;
 }
+function hasTotal(o) {
+  if (o && o.totalOverride !== undefined && o.totalOverride !== null && o.totalOverride !== '') return true;
+  return (o.lines || []).some(function (l) { return l.price != null; });
+}
 function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.price == null) n++; }); return n; }
 function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
@@ -660,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2860';
+var BUILD_STAMP = 'v2026-12-28-2870';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1439,14 +1443,15 @@ function viewOrders() {
   var rows = shown.map(function (o) {
     var c = cust(o.customerId);
     var total = orderTotal(o);
-    var rem = Math.max(0, total - num(o.deposit));
+    var known = hasTotal(o);
+    var rem = known ? Math.max(0, total - num(o.deposit)) : 0;
     return '<a class="orow' + (o.rush && openN > 0 ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
       '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + (o.rush ? ' <span class="badge red sm">مستعجل</span>' : '') + '</b>' +
-        '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + money(total) +
+        '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + (known ? money(total) : '—') +
           ((c.mobile || c.phone) ? ' · <span class="ocard-ph">' + esc(c.mobile || c.phone) + '</span>' : '') + '</i></span>' +
       '<span class="orow-side">' + orderState(o) +
-        (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '<i class="paid">مدفوع</i>') + '</span></a>';
+        (known ? (rem > 0 ? '<i class="rem">باقي ' + money(rem) + '</i>' : '<i class="paid">مدفوع</i>') : '<i class="rem">إجمالي مش متسجل</i>') + '</span></a>';
   }).join('');
   return '' +
     '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' +
@@ -2938,7 +2943,7 @@ function mizDailyApply(text) {
     var o = {
       id: 'o-imp-' + no, no: Number(no), date: iso || todayISO(), customerId: c ? c.id : '',
       note: String(first[8] || '').trim(), deposit: 0, stopped: stopped, rush: false, pub: 'imp' + no,
-      createdBy: 'استيراد يومي', createdAt: iso ? (dateMs(iso) || Date.now()) : Date.now(),
+      createdBy: 'استيراد يومي', createdAt: (iso && iso !== todayISO()) ? (dateMs(iso) || Date.now()) : Date.now(),
       lines: lines, events: [{ at: Date.now(), by: userName(), text: 'استيراد من الميزان (شغل اليوم)' }]
     };
     if (tot != null) o.totalOverride = tot; else log.noTotal++;
