@@ -551,6 +551,13 @@ function migrate(d) {
     });
     d.settings.importFix = 2;
   }
+  /* السطور المستوردة من الميزان بتيجي من غير history/versions — من غيرهم تسجيل المرحلة كان بيرمي خطأ */
+  (d.orders || []).forEach(function (o) {
+    (o.lines || []).forEach(function (l) {
+      if (!l.history) l.history = [];
+      if (!l.versions) l.versions = [];
+    });
+  });
   return d;
 }
 /* كاش الداتا: localStorage بيقف عند 5 ميجا والملف كبر، فبنحتفظ بنسخة في IndexedDB كمان. */
@@ -685,6 +692,15 @@ function stageReady(l, key) {
   });
 }
 function syncStageIdx(l) {
+  /* سطر جاي من الميزان: الحقيقة هي طابور الميزان نفسه — خلص لما الطابور يفضى */
+  if (l.pending !== undefined) {
+    var q = linePending(l);
+    if (!q.length) { l.stageIdx = (l.plan || []).length; l.done = true; if (!l.doneAt) l.doneAt = Date.now(); return; }
+    l.done = false;
+    var qi = (l.plan || []).indexOf(q[0]);
+    l.stageIdx = qi < 0 ? 0 : qi;
+    return;
+  }
   var open = lineOpenStages(l);
   if (!open.length) { l.stageIdx = (l.plan || []).length; l.done = true; if (!l.doneAt) l.doneAt = Date.now(); return; }
   l.stageIdx = (l.plan || []).indexOf(open[0]);
@@ -738,7 +754,8 @@ function tickStage(l, key) {
   if (l.doneStages.indexOf(key) < 0) l.doneStages.push(key);
   /* الشغل الحقيقي بيشيل المرحلة من طابور الميزان */
   if (l.pending && l.pending.indexOf(key) >= 0) l.pending = l.pending.filter(function (k) { return k !== key; });
-  if (l.pending && !l.pending.length) l.done = true;
+  if (l.pending) { if (!l.pending.length) l.done = true; }
+  else if (!lineOpenStages(l).length) l.done = true;  /* سطر مستورد ملهوش طابور ميزان */
   syncStageIdx(l);
 }
 function stageLabel(l) {
@@ -900,7 +917,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3310';
+var BUILD_STAMP = 'v2026-12-28-3330';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4532,6 +4549,7 @@ function handleAct(act, el, ev) {
       if (lp.done) return;
       var ri = lp.plan.indexOf('receive');
       if (ri < 0) { toast('السطر ده ملوش مرحلة استقبال'); return; }
+      if (!lp.history) lp.history = [];
       lp.history.push({ stage: 'receive', qty: num(lp.qty), note: '', by: userName(), at: Date.now() });
       tickStage(lp, 'receive');
       newDoc('stage', hp.order, lp, 'receive');
@@ -4569,6 +4587,8 @@ function handleAct(act, el, ev) {
         l.versions.push({ at: Date.now(), by: val('m-by') || userName(), img: img, note: val('m-note') || '' });
         modalImage = null;
       }
+      if (!l.history) l.history = [];
+      if (!l.versions) l.versions = [];
       l.history.push({
         stage: stage, qty: qty, note: val('m-note'), by: val('m-by') || userName(),
         at: Date.now(), place: document.getElementById('m-place') ? val('m-place') : ''
@@ -4609,6 +4629,7 @@ function handleAct(act, el, ev) {
     case 'line-back': {
       var hb = findLine(id); if (!hb || hb.line.stageIdx <= 0) return;
       var lb = hb.line;
+      if (!lb.history) lb.history = [];
       lb.history.push({ stage: lb.plan[lb.stageIdx], qty: 0, note: 'رجوع', by: userName(), at: Date.now() });
       lb.stageIdx--; lb.done = false;
       audit(hb.order, 'رجوع من ' + stageName(lb.plan[lb.stageIdx + 1]) + ' — ' + lb.itemName);
