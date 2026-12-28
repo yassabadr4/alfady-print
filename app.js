@@ -653,6 +653,14 @@ function lineShow(o, l) {
   return { p: null, t: null, derived: false };
 }
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
+/* السطر اللي جاي من الميزان من غير طابور (pending) مش «واقف» على أي مرحلة —
+   عشان كده مابيدخلش في عدّادات المراحل ولا في الطوابير. */
+function lineHasQueue(x) {
+  var l = x.line;
+  if (l.pending !== undefined) return (l.pending || []).length > 0;
+  return String((x.order && x.order.id) || '').indexOf('o-imp-') !== 0;
+}
+function openLinesQueued() { return openLinesView().filter(lineHasQueue); }
 /* كل سطر شايل مجموعة مراحل من خطة الصنف، وكل مرحلة تتعلّم لما تخلص.
    مفيش ترتيب إلزامي: أي مرحلة تتسجل في أي وقت، واللي بعدها = أول مرحلة لسه متعلمتش. */
 /* مراحل بترجع في الخطة بس مش شرط إنها تتعلّم عشان السطر يخلص */
@@ -740,7 +748,7 @@ function stageLabel(l) {
 function stageCounts() {
   var c = {};
   STAGES.forEach(function (s) { c[s.key] = 0; });
-  openLinesView().forEach(function (x) {
+  openLinesView().filter(lineHasQueue).forEach(function (x) {
     linePending(x.line).forEach(function (k) { if (c[k] === undefined) c[k] = 0; c[k] += 1; });
   });
   return c;
@@ -844,7 +852,7 @@ var SCREEN_ROLES = {
   stage: 'STAGE',
   box: 'BOX',
   board: [], reports: [], movement: [], docs: ['print'],
-  done: [], custdel: [], daysum: [], printrep: [], machrep: [],
+  done: [], custdel: [], daysum: [], printrep: [], machrep: [], itemrep: [],
   close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
   cash: ['deliver']
 };
@@ -892,7 +900,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3260';
+var BUILD_STAMP = 'v2026-12-28-3280';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1334,6 +1342,7 @@ function menuSheetHTML() {
     reports.push(['#/daysum', 'ملخص العمليات', '', 'daysum']);
     reports.push(['#/printrep', 'أوردرات الطباعة', '', 'printrep']);
     reports.push(['#/machrep', 'أوردرات المكن', '', 'machrep']);
+    reports.push(['#/itemrep', 'تحليلي الأصناف', '', 'itemrep']);
   }
   groups.push(['التقارير', reports]);
 
@@ -1495,6 +1504,7 @@ function render() {
     case 'dirs': body = viewDirs(); break;
     case 'dir': body = viewDir(route.id); break;
     case 'cash': body = viewCash(); break;
+    case 'itemrep': body = viewItemRep(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
   }
@@ -2113,6 +2123,7 @@ function stageQueue(key) {
     if (l.done || x.order.stopped) return false;
     if ((l.plan || []).indexOf(key) < 0) return false;
     if (!matchesView(l)) return false;
+    if (!lineHasQueue(x)) return false;
     return linePending(l).indexOf(key) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
@@ -2170,7 +2181,8 @@ function viewStage(key) {
   }).join('');
   return '<div class="page-head"><div><h1>' + esc(s.name) + '</h1>' +
       '<div class="sub">' + qAll.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
-      '<div class="grow"></div><a class="btn sm" href="#/done/' + key + '">منفذه</a>' +
+      '<div class="grow"></div><button class="btn sm" data-act="export-stage" data-sub="' + key + '">تصدير الطابور</button>' +
+      '<a class="btn sm" href="#/done/' + key + '">منفذه</a>' +
       '<a class="btn sm" href="#/stages">كل المراحل</a></div>' +
     (key === 'press'
       ? '<div class="pchips">' +
@@ -2369,6 +2381,7 @@ function viewReports() {
       '<a class="orow" href="#/daysum"><span class="orow-no">1</span><span class="orow-main"><b>ملخص العمليات</b><i>يوم بيوم: طلبيات · تحصيل · حركة مراحل</i></span><span class="orow-side"><span class="badge teal">تقرير</span></span></a>' +
       '<a class="orow" href="#/printrep"><span class="orow-no">2</span><span class="orow-main"><b>متابعة أوردرات الطباعة</b><i>مستني / اتطبع · لكل قسم طباعة</i></span><span class="orow-side"><span class="badge teal">تقرير</span></span></a>' +
       '<a class="orow" href="#/machrep"><span class="orow-no">1</span><span class="orow-main"><b>متابعة أوردرات المكن</b><i>سطور المكن على قسم الطباعة</i></span><span class="orow-side"><span class="badge teal">تقرير</span></span></a>' +
+      '<a class="orow" href="#/itemrep"><span class="orow-no">33</span><span class="orow-main"><b>تحليلي الأصناف</b><i>كمية وقيمة كل صنف في الفترة</i></span><span class="orow-side"><span class="badge teal">تقرير</span></span></a>' +
     '</div>' +
     '<div class="money-strip">' +
       '<div><b>' + money(takings) + '</b><span>تحصيل النهاردة</span></div>' +
@@ -2534,7 +2547,7 @@ function startWorkshopTimer() {
 }
 function workshopQueue(key) {
   return orderLines().filter(function (x) {
-    return !x.line.done && !x.order.stopped && currentStage(x.line) === key;
+    return !x.line.done && !x.order.stopped && lineHasQueue(x) && currentStage(x.line) === key;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -2548,6 +2561,7 @@ function boxQueue(stage) {
     var l = x.line;
     if ((l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
+    if (!lineHasQueue(x)) return false;
     return stageReady(l, stage);
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
@@ -4335,6 +4349,24 @@ function handleAct(act, el, ev) {
       save(); render(); toast('اتشالت الحركة');
       break;
     }
+    case 'export-itemrep': {
+      var ir = [['الكود', 'الصنف', 'سطور', 'الكمية', 'القيمة', 'متوسط السعر']];
+      itemRepRows().forEach(function (r) {
+        ir.push([r.code, r.name, r.n, r.qty, r.val, r.priced ? Math.round(r.val / r.priced * 100) / 100 : '']);
+      });
+      exportCSV('item-analysis', ir); break;
+    }
+    case 'export-stage': {
+      var sk2 = el.getAttribute('data-sub') || '';
+      var q2 = stageQueue(sk2);
+      var sr = [['الطلبية', 'العميل', 'الصنف', 'رقم الصنف', 'الكمية', 'المصمم', 'واقف من (ساعة)', 'مكان الكبس']];
+      q2.forEach(function (x) {
+        var l = x.line, o = x.order;
+        sr.push([o.no, cust(o.customerId).name, l.itemName || '', l.serial || '', num(l.qty), l.designer || '',
+          Math.round(hoursInStage(x)), l.pressPlace ? pressPlaceName(l.pressPlace) : '']);
+      });
+      exportCSV('queue-' + sk2, sr); break;
+    }
     case 'export-cash': {
       var cr = [['النوع', 'التاريخ', 'البيان', 'المبلغ', 'بواسطة']];
       cashManual().slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).forEach(function (c) {
@@ -5477,7 +5509,7 @@ document.addEventListener('click', function (ev) {
   if (['orders-search', 'board-search', 'cust-search', 'item-search', 'set-user', 'board-stage',
        'board-designer', 'backup-file', 'stuck-hours', 'stage-owner', 'q-image', 'm-image', 'docs-date', 'move-date',
        'orders-date', 'orders-designer', 'orders-item', 'dn-date', 'cd-date', 'daysum-date',
-       'po-date', 'po-dept', 'po-state', 'mc-date', 'mc-dept', 'done-by', 'dir-search'].indexOf(act) >= 0) return;
+       'po-date', 'po-dept', 'po-state', 'mc-date', 'mc-dept', 'it-date', 'done-by', 'dir-search'].indexOf(act) >= 0) return;
   if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href') !== '#') return;
   ev.preventDefault();
   handleAct(act, el, ev);
@@ -5547,6 +5579,7 @@ document.addEventListener('change', function (ev) {
   else if (act === 'po-dept') { poF.dept = el.value; render(); }
   else if (act === 'po-state') { poF.state = el.value; render(); }
   else if (act === 'mc-date') { readRange('mc', machF); render(); }
+  else if (act === 'it-date') { readRange('it', itF); render(); }
   else if (act === 'mc-dept') { machF.dept = el.value; render(); }
   else if (act === 'stage-owner') { db.settings.stageOwner[el.getAttribute('data-id')] = el.value; save(); toast('اتحفظ'); }
   else if (act === 'backup-file') {
@@ -6260,8 +6293,12 @@ function owedByCustomer() {
   });
   return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.rem - a.rem; });
 }
+function cashHasData() {
+  return (db.orders || []).some(function (o) { return (o.payments || []).length > 0 || num(o.deposit) > 0; }) || cashManual().length > 0;
+}
 function viewCash() {
   if (!canSee('cash')) return noAccessHTML();
+  var hasData = cashHasData();
   var today = todayISO();
   var bal = cashBalance(), coll = collectedAll(), man = cashManualIn(), out = cashManualOut();
   var owed = owedRows(), byC = owedByCustomer();
@@ -6299,9 +6336,10 @@ function viewCash() {
     '<div class="money-strip">' +
       '<div><b>' + money(bal) + '</b><span>رصيد الخزنة</span></div>' +
       '<div><b>' + money(todayCash) + '</b><span>تحصيل النهاردة</span></div>' +
-      '<div><b>' + money(owedSum) + '</b><span>متبقي على العملاء</span></div>' +
+      '<div><b>' + (hasData ? money(owedSum) : '—') + '</b><span>متبقي على العملاء</span></div>' +
       '<div><b>' + money(out) + '</b><span>مصروفات مسجلة</span></div>' +
     '</div>' +
+    (hasData ? '' : '<div class="note">مفيش أي مدفوعات مسجلة لحد دلوقتي — الأرقام دي هتبدأ من الصفر الحقيقي بعد ما نستورد سداد الطلبيات من الميزان. «متبقي على العملاء» متعطّل عمدًا لحد ساعتها.</div>') +
     '<div class="sec"><h2>حركة الخزنة</h2><span class="sec-sub">إيراد ومصروف خارج تحصيلات الطلبيات</span></div>' +
     '<div class="card"><div class="card-body"><div class="entry-grid">' +
       '<label class="fld"><span>النوع</span><select id="csh-type"><option value="in">إيراد</option><option value="out">مصروف</option></select></label>' +
@@ -6319,6 +6357,52 @@ function viewCash() {
     (owed.length > 50 ? '<div class="note">بيتعرض 50 من ' + owed.length + ' — رتّب من التقارير أو دوّر على العميل.</div>' : '') +
     '<div class="sec"><h2>متبقي كل عميل</h2><span class="sec-sub">أكبر 30 عميل</span></div>' +
     '<div class="olist">' + (custRows || '<div class="empty">مفيش</div>') + '</div>';
+}
+
+
+/* ===================== تحليلي الأصناف + تصدير الطوابير ===================== */
+var itF = { from: '', to: '' };
+function itInit() { if (!itF.from) { itF.from = agoISO(30); itF.to = todayISO(); } }
+function itemRepRows() {
+  var m = {};
+  orderLines().forEach(function (x) {
+    var o = x.order, l = x.line;
+    var at = o.createdAt || dateMs(o.date);
+    if (!inRng(at, itF)) return;
+    var k = String(l.itemCode || l.itemId || l.itemName || '—');
+    var b = m[k] || (m[k] = { code: l.itemCode || '', name: l.itemName || '', n: 0, qty: 0, val: 0, priced: 0 });
+    b.n++; b.qty += num(l.qty);
+    var t = lineTotal(l);
+    if (t != null) { b.val += t; b.priced += num(l.qty); }
+  });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.val - a.val || b.qty - a.qty; });
+}
+function viewItemRep() {
+  if (!isManager()) return notManager();
+  itInit();
+  var rows = itemRepRows();
+  var tQty = 0, tVal = 0, tLines = 0;
+  rows.forEach(function (r) { tQty += r.qty; tVal += r.val; tLines += r.n; });
+  var body = rows.map(function (r) {
+    var avg = r.priced ? r.val / r.priced : null;
+    return '<tr><td class="mono">' + esc(r.code) + '</td><td>' + esc(r.name) + '</td>' +
+      '<td class="num">' + r.n + '</td><td class="num">' + money(r.qty) + '</td>' +
+      '<td class="num">' + money(r.val) + '</td>' +
+      '<td class="num">' + (avg == null ? '<span class="muted">بدون سعر</span>' : money(avg)) + '</td></tr>';
+  }).join('');
+  return '<div class="page-head"><div><h1>تحليلي الأصناف</h1><div class="sub">كمية وقيمة كل صنف في الفترة</div></div>' +
+      '<div class="grow"></div><button class="btn sm" data-act="export-itemrep">تصدير Excel</button></div>' +
+    '<div class="money-strip">' +
+      '<div><b>' + rows.length + '</b><span>صنف اتحرك</span></div>' +
+      '<div><b>' + tLines + '</b><span>سطر</span></div>' +
+      '<div><b>' + money(tQty) + '</b><span>إجمالي الكمية</span></div>' +
+      '<div><b>' + money(tVal) + '</b><span>إجمالي القيمة</span></div>' +
+    '</div>' +
+    '<div class="card"><div class="card-body"><div class="entry-grid">' + rangeFields(itF, 'it') + '</div></div></div>' +
+    (body ? '<div class="card"><div class="card-body"><div class="table-wrap"><table class="tbl"><thead><tr>' +
+      '<th>الكود</th><th>الصنف</th><th>سطور</th><th>الكمية</th><th>القيمة</th><th>متوسط السعر</th>' +
+      '</tr></thead><tbody>' + body + '</tbody></table></div></div></div>'
+      : '<div class="card"><div class="card-body empty">مفيش حركة في الفترة دي</div></div>');
 }
 
 try { boot(); parseRoute(); setTimeout(checkForUpdate, 1500); }
