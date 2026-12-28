@@ -932,7 +932,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3650';
+var BUILD_STAMP = 'v2026-12-28-3660';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1737,7 +1737,8 @@ function viewHome() {
       '<span class="srow-n">' + n + '</span>' +
       '<span class="srow-go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
   }).join('');
-  var myStages = activeStages().filter(function (s) { return canSee('stage', s.key); });
+  /* المدير يشوف المراحل الشغالة، وأي دور تاني يشوف مرحلته هو حتى لو فاضية */
+  var myStages = (isManager() ? activeStages() : STAGES).filter(function (s) { return canSee('stage', s.key); });
   var stageRows = myStages.map(function (s) {
     var n = counts[s.key] || 0;
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
