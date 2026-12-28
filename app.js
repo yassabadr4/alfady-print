@@ -771,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3090';
+var BUILD_STAMP = 'v2026-12-28-3100';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3364,14 +3364,14 @@ function viewTeam() {
       '<label class="fld"><span>كلمة السر</span><input id="ntm-pass" dir="ltr" placeholder="٦ حروف على الأقل" autocomplete="new-password"></label>' +
       '<label class="fld wide"><span>رقم الواتساب (التنبيهات والرسايل بتوصل عليه)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
       '<div class="hint wide" style="margin:-6px 0 4px">مش إجباري، بس من غيره مفيش واتساب بيوصله — تقدر تكمّله بعدين من «أرقام الواتساب» تحت.</div>' +
-      '<label class="fld wide"><span>الأدوار (يقدر ياخد أكتر من دور)</span>' +
-        '<span class="rolechk">' +
+      '<div class="fld wide"><span>الأدوار (يقدر ياخد أكتر من دور)</span>' +
+        '<div class="rolechk">' +
           '<label><input type="checkbox" id="ntm-r-designer" checked> مصمم</label>' +
           '<label><input type="checkbox" id="ntm-r-code"> تكويد + استقبال</label>' +
           '<label><input type="checkbox" id="ntm-r-print"> طباعة</label>' +
           '<label><input type="checkbox" id="ntm-r-deliver"> تسليم</label>' +
           '<label><input type="checkbox" id="ntm-r-manager"> مدير</label>' +
-        '</span></label>' +
+        '</div></div>' +
       '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button>' +
         '<button class="btn" data-act="team-bulk">اعمل حسابات لكل الفريق</button>' +
         '<span class="err" id="team-err"></span></div></div></div>' +
