@@ -664,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2890';
+var BUILD_STAMP = 'v2026-12-28-2900';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1442,6 +1442,7 @@ function viewOrders() {
   var shown = visible.slice(0, 200);
   var rows = shown.map(function (o) {
     var c = cust(o.customerId);
+    var openN = (o.lines || []).filter(function (l) { return !l.done; }).length;
     var total = orderTotal(o);
     var known = hasTotal(o);
     var rem = known ? Math.max(0, total - num(o.deposit)) : 0;
