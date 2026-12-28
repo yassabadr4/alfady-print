@@ -660,7 +660,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-27-2830';
+var BUILD_STAMP = 'v2026-12-28-2850';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2613,7 +2613,7 @@ var MIZ_LINK_COLS = ['order_no', 'customer_code'];
 var mizImp = { money: null, link: null, result: '', resultLink: '' };
 
 function getMizText(kind, cb) {
-  var elId = kind === 'money' ? 'miz-money-file' : 'miz-link-file';
+  var elId = kind === 'money' ? 'miz-money-file' : (kind === 'exec' ? 'miz-exec-file' : 'miz-link-file');
   var el = document.getElementById(elId);
   if (el && el.files && el.files[0]) {
     readTextFile(elId, function (t) { mizImp[kind + 'Text'] = t; cb(t); });
@@ -2737,11 +2737,137 @@ function mizLinkApply(text) {
   save();
   return log;
 }
+
+/* --------------------- استيراد الشغل المنفذ من الميزان -------------------- */
+var MIZ_EXEC_COLS = ['order_no', 'entry_date', 'customer_code', 'customer_name', 'item_code', 'item_name', 'qty', 'price', 'designer', 'plan', 'total', 'deposit'];
+var MIZ_NAME2KEY = {
+  'تصميم': 'design', 'ارسال': 'send', 'إرسال': 'send', 'استقبال': 'receive', 'زنكات': 'zankat', 'زنكات داخليه': 'zankat',
+  'اسطمبه': 'mold', 'اسطمبة': 'mold', 'تصوير': 'film', 'طباعه': 'print', 'الطباعه': 'print', 'طباعة': 'print',
+  'تغطيه': 'cover', 'تغطية': 'cover', 'كبس': 'press', 'مكان الكبس': 'pressplace', 'تقطيع': 'cut', 'تسليم': 'deliver'
+};
+function mizPlanFromText(t) {
+  var out = [];
+  String(t || '').split(/[>،,\-|]/).forEach(function (part) {
+    var k = MIZ_NAME2KEY[String(part).trim()];
+    if (k && out.indexOf(k) < 0) out.push(k);
+  });
+  return out.sort(function (a, b) { return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99); });
+}
+function mizExecParse(text) {
+  var rows = csvRows(text);
+  if (rows.length && !/^[0-9]/.test(rows[0][0])) rows = rows.slice(1);
+  var byOrder = {}, order = [];
+  rows.forEach(function (r, idx) {
+    if (!r || !r.length || !String(r[0] || '').trim()) return;
+    var no = String(r[0]).replace(/[^0-9]/g, '');
+    if (!no) return;
+    if (!byOrder[no]) { byOrder[no] = []; order.push(no); }
+    byOrder[no].push({ row: r, idx: idx + 2 });
+  });
+  return { order: order, byOrder: byOrder, rows: rows.length };
+}
+function mizExecDry(text) {
+  var p = mizExecParse(text);
+  var res = { rows: p.rows, orders: p.order.length, fresh: 0, existing: [], newLines: 0, noDate: 0, noItem: 0, noQty: 0, badPlan: 0, sumTotal: 0, sumDeposit: 0, custLinked: 0, custMissing: 0 };
+  p.order.forEach(function (no) {
+    if (mizFindOrder(no)) { res.existing.push(no); return; }
+    var first = p.byOrder[no][0].row;
+    if (!isodate2(first[1])) res.noDate++;
+    var dep = csvNum(first[11]);
+    res.sumDeposit += (dep || 0);
+    var tot = csvNum(first[10]);
+    res.sumTotal += (tot || 0);
+    if (first[2]) {
+      var code = String(first[2]).replace(/[^0-9]/g, '');
+      var c = db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0];
+      if (c) res.custLinked++; else res.custMissing++;
+    }
+    res.fresh++;
+    p.byOrder[no].forEach(function (x) {
+      var r = x.row;
+      if (!String(r[5] || '').trim() && !String(r[4] || '').trim()) res.noItem++;
+      if (csvNum(r[6]) == null) res.noQty++;
+      if (!mizPlanFromText(r[9]).length) res.badPlan++;
+      res.newLines++;
+    });
+  });
+  return res;
+}
+function isodate2(v) {
+  var s = String(v || '').trim();
+  if (!s) return '';
+  var d = s.split(/[ T]/)[0].replace(/\//g, '-');
+  var p = d.split('-');
+  if (p.length !== 3) return '';
+  return p[0] + '-' + ('0' + p[1]).slice(-2) + '-' + ('0' + p[2]).slice(-2);
+}
+function mizExecApply(text) {
+  var p = mizExecParse(text);
+  var log = { at: Date.now(), by: userName(), kind: 'executed', rows: p.rows, orders: p.order.length, created: 0, skipped: [], lines: 0, sumTotal: 0, sumDeposit: 0 };
+  p.order.forEach(function (no) {
+    if (mizFindOrder(no)) { log.skipped.push(no + ' (موجودة)'); return; }
+    var first = p.byOrder[no][0].row;
+    var iso = '';
+    try { iso = isodate2(first[1]) || ''; } catch (e) { iso = ''; }
+    var code = String(first[2] || '').replace(/[^0-9]/g, '');
+    var c = code ? db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0] : null;
+    var lines = [];
+    p.byOrder[no].forEach(function (x, i) {
+      var r = x.row;
+      var plan = mizPlanFromText(r[9]);
+      if (!plan.length) plan = ['deliver'];
+      var itemCode = String(r[4] || '').replace(/[^0-9]/g, '');
+      var it = itemCode ? db.items.filter(function (z) { return String(z.code) === itemCode; })[0] : null;
+      var qty = csvNum(r[6]); if (qty == null) qty = 0;
+      var price = csvNum(r[7]);
+      lines.push({
+        id: uid('l-'), serial: nextSerial(), sym: it ? (it.sym || '') : '', image: '',
+        itemId: it ? it.id : '', itemCode: itemCode, itemName: String(r[5] || (it ? it.name : '')).trim() || 'صنف',
+        departmentCode: '', desc: '', material: '', rawQty: '', oldCode: '', sub: '', topWidth: '',
+        qty: qty, price: price, designer: String(r[8] || '').trim(), note: '',
+        jobTypeId: '', plan: plan, stageIdx: plan.length, doneStages: plan.slice(), done: true,
+        history: [{ stage: plan[plan.length - 1], qty: qty, note: 'منفذ من الميزان', by: 'استيراد', at: 0 }],
+        versions: [], reprints: []
+      });
+    });
+    var tot = csvNum(first[10]);
+    var dep = csvNum(first[11]) || 0;
+    var o = {
+      id: 'o-imp-' + no, no: Number(no), date: iso || '', customerId: c ? c.id : '',
+      note: '', deposit: dep, stopped: false, rush: false, pub: 'imp' + no,
+      createdBy: 'استيراد منفذ', createdAt: iso ? (dateMs(iso) || 0) : 0, hist: true,
+      lines: lines, events: [{ at: Date.now(), by: userName(), text: 'استيراد شغل منفذ من الميزان' }]
+    };
+    if (tot != null) o.totalOverride = tot;
+    if (dep > 0) o.payments = [{ at: o.createdAt || Date.now(), amount: dep, by: 'استيراد', note: 'مدفوع من الميزان' }];
+    db.orders.push(o);
+    log.created++; log.lines += lines.length;
+    log.sumTotal += (tot == null ? orderTotal(o) : tot);
+    log.sumDeposit += dep;
+  });
+  if (!db.importLog) db.importLog = [];
+  db.importLog.unshift(log);
+  if (db.importLog.length > 10) db.importLog.length = 10;
+  save();
+  return log;
+}
 function mizResultHTML(res) {
   if (!res) return '';
   var lines = [];
   if (res.rows !== undefined) lines.push('صفوف في الملف: ' + res.rows);
+  if (res.orders !== undefined) lines.push('طلبيات في الملف: ' + res.orders);
+  if (res.fresh !== undefined) lines.push('طلبيات جديدة هتتضاف: ' + res.fresh);
+  if (res.created !== undefined) lines.push('طلبيات اتضافت: ' + res.created);
+  if (res.newLines !== undefined) lines.push('سطور هتتضاف: ' + res.newLines);
+  if (res.lines !== undefined) lines.push('سطور اتضافت: ' + res.lines);
   if (res.applied !== undefined) lines.push('طلبيات اتظبطت: ' + res.applied);
+  if (res.existing && res.existing.length) lines.push('طلبيات موجودة واتخطت (' + res.existing.length + '): ' + res.existing.slice(0, 10).join(', '));
+  if (res.skipped && res.skipped.length) lines.push('اتخطى (' + res.skipped.length + '): ' + res.skipped.slice(0, 10).join(', '));
+  if (res.noDate) lines.push('صفوف من غير تاريخ: ' + res.noDate);
+  if (res.noQty) lines.push('سطور من غير كمية: ' + res.noQty);
+  if (res.badPlan) lines.push('سطور من غير خطة معروفة: ' + res.badPlan);
+  if (res.custLinked) lines.push('عملاء هيتوصلوا بالكود: ' + res.custLinked);
+  if (res.custMissing) lines.push('أكواد عملاء مش موجودة: ' + res.custMissing);
   if (res.sumTotal) lines.push('مجموع الإجماليات: ' + money(res.sumTotal));
   if (res.sumDeposit) lines.push('مجموع المدفوع: ' + money(res.sumDeposit));
   if (res.linked) lines.push('عملاء اتربطوا: ' + res.linked);
@@ -2771,6 +2897,15 @@ function viewMizImport() {
       '<input type="file" id="miz-link-file" accept=".csv,text/csv" data-act="miz-link-file">' +
       '<div class="flex" style="margin-top:10px"><button class="btn primary" data-act="miz-link-apply">اربط العملاء</button></div>' +
       (mizImp.resultLink ? mizResultHTML(mizImp.resultLink) : '') +
+    '</div></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="sec" style="margin:0 0 8px"><h2>ملف الشغل المنفذ</h2><span class="sec-sub">طلبيات خلصت خلاص في الميزان — مش بتنزل طوابير</span></div>' +
+      '<div class="hint" style="margin-bottom:8px">العمود بالترتيب: ' + esc(MIZ_EXEC_COLS.join(', ')) + '</div>' +
+      '<input type="file" id="miz-exec-file" accept=".csv,text/csv" data-act="miz-exec-file">' +
+      '<div class="flex" style="margin-top:10px"><button class="btn" data-act="miz-exec-dry">تجربة بدون حفظ</button>' +
+      '<button class="btn primary" data-act="miz-exec-apply">طبّق الشغل المنفذ</button>' +
+      '<button class="btn" data-act="miz-exec-template">نزّل قالب</button></div>' +
+      (mizImp.resultExec ? mizResultHTML(mizImp.resultExec) : '') +
     '</div></div>' +
     (logs ? '<div class="card"><div class="card-body"><div class="sec" style="margin:0 0 8px"><h2>آخر عمليات الاستيراد</h2></div>' + logs + '</div></div>' : '');
 }
@@ -3969,6 +4104,27 @@ function handleAct(act, el, ev) {
         render();
         toast('اتظبط ' + mizImp.result.applied + ' طلبية');
       });
+      break;
+    }
+    case 'miz-exec-file': { readTextFile('miz-exec-file', function (t) { mizImp.execText = t; toast('اتقرا ملف الشغل المنفذ'); }); break; }
+    case 'miz-exec-dry': {
+      getMizText('exec', function (text) { mizImp.resultExec = mizExecDry(text); render(); toast('تجربة: ' + mizImp.resultExec.fresh + ' طلبية جديدة'); });
+      break;
+    }
+    case 'miz-exec-apply': {
+      if (!isManager()) { toast('للمدير بس'); return; }
+      getMizText('exec', function (text) {
+        var dry = mizExecDry(text);
+        if (!dry.fresh) { toast('مفيش طلبيات جديدة في الملف'); return; }
+        mizImp.resultExec = mizExecApply(text);
+        render();
+        toast('اتضاف ' + mizImp.resultExec.created + ' طلبية منفذة');
+      });
+      break;
+    }
+    case 'miz-exec-template': {
+      download('mizan-executed-template.csv', '\ufeff' + MIZ_EXEC_COLS.join(',') + '\n' +
+        '00012345,2026-11-20,102049517,محمد محمد الكيلاني مصنع نعنوشه,6,ترانسفير رول DTF,11,15,دميانة انور,تصميم>طباعه>تسليم,165,50\n');
       break;
     }
     case 'miz-link-apply': {
