@@ -890,7 +890,7 @@ var SCREEN_ROLES = {
   stage: 'STAGE',
   box: 'BOX',
   board: [], reports: [], movement: [], docs: ['print'],
-  done: [], custdel: ['deliver'], daysum: [], printrep: [], machrep: [], itemrep: [],
+  done: ['deliver'], custdel: ['deliver'], daysum: [], printrep: [], machrep: [], itemrep: [],
   close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
   cash: ['deliver'], paid: ['deliver'], printfollow: ['print']
 };
@@ -938,7 +938,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3730';
+var BUILD_STAMP = 'v2026-12-28-3740';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -6137,6 +6137,8 @@ function pullSession(tries) {
       else { pushNow(); }
       dataReady = true; dataLoading = false; dataFailed = false; cachedView = false;
       if (db._custLite) loadCustomers();
+      /* دور المستخدم من قائمة الفريق بيتحفظ على الجهاز عشان الفتح السريع يبقى بدور صح */
+      try { var ca = currentAccount(); if (ca && ca.roles && ca.roles.length) { auth.user = ca; userSet(ca); } } catch (e1) {}
       renderAfterPull(wasCached);
       return;
     }
@@ -6231,7 +6233,7 @@ function doneCSV() {
   return rows;
 }
 function viewDone() {
-  if (!isManager()) return notManager();
+  if (!canSee('done')) return notManager();
   doneInit();
   var rows = doneRows();
   var qty = 0, bySet = {}, stageSet = {}, orders = {};
