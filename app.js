@@ -664,6 +664,7 @@ function openLines() { return orderLines().filter(function (x) { return !x.line.
    عشان كده مابيدخلش في عدّادات المراحل ولا في الطوابير. */
 function lineHasQueue(x) {
   var l = x.line;
+  if (l.curStages !== undefined) return (l.curStages || []).length > 0;
   if (l.pending !== undefined) return (l.pending || []).length > 0;
   return String((x.order && x.order.id) || '').indexOf('o-imp-') !== 0;
 }
@@ -748,6 +749,13 @@ function linePending(l) {
 }
 function linePendingAll(l) { return linePending(l).length > 0; }
 function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = linePending(l); return o.length ? o[0] : null; }
+/* المرحلة الحالية زي شاشة الميزان: سطر واحد = مرحلة واحدة. curStage بيتكتب من تصدير شاشات المراحل. */
+function lineStageList(l) {
+  if (l.curStages !== undefined) return l.curStages || [];
+  if (l.pending !== undefined) return linePending(l);
+  var c = currentStage(l);
+  return c ? [c] : [];
+}
 function nextStageOf(l) { var o = lineOpenStages(l); return o.length > 1 ? o[1] : null; }
 function tickStage(l, key) {
   if (!l.doneStages) l.doneStages = [];
@@ -766,7 +774,11 @@ function stageCounts() {
   var c = {};
   STAGES.forEach(function (s) { c[s.key] = 0; });
   openLinesView().filter(lineHasQueue).forEach(function (x) {
-    linePending(x.line).forEach(function (k) { if (c[k] === undefined) c[k] = 0; c[k] += 1; });
+    lineStageList(x.line).forEach(function (k) {
+      if (!k) return;
+      if (c[k] === undefined) c[k] = 0;
+      c[k] += 1;
+    });
   });
   return c;
 }
@@ -917,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3340';
+var BUILD_STAMP = 'v2026-12-28-3370';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2146,8 +2158,8 @@ function stageQueue(key) {
     if (l.done || x.order.stopped) return false;
     if (!matchesView(l)) return false;
     if (!lineHasQueue(x)) return false;
-    /* طابور الميزان هو المرجع — حتى لو المرحلة مش في خطة الصنف عندنا */
-    return linePending(l).indexOf(key) >= 0;
+    /* شاشة المرحلة في الميزان هي المرجع */
+    return lineStageList(l).indexOf(key) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -2205,6 +2217,8 @@ function viewStage(key) {
   var comingN = orderLines().filter(function (x) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
+    /* مع بيانات شاشات الميزان مفيش «مستنيين مراحل قبلها» — الشاشة هي الحقيقة */
+    if (l.curStages !== undefined) return false;
     if ((l.plan || []).indexOf(key) < 0) return false;
     if (lineTicked(l, key)) return false;
     if (!matchesView(l)) return false;
@@ -2594,8 +2608,8 @@ function boxQueue(stage) {
     if ((l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
     if (!lineHasQueue(x)) return false;
-    /* الصندوق بيعرض اللي واقف على المرحلة دي في طابور الميزان دلوقتي بس */
-    return linePending(l).indexOf(stage) >= 0;
+    /* الصندوق بيعرض اللي واقف على المرحلة دي في شاشة الميزان */
+    return lineStageList(l).indexOf(stage) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -2743,6 +2757,7 @@ function viewBox(key) {
   var notReady = orderLines().filter(function (x) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
+    if (l.curStages !== undefined) return false;
     if ((l.plan || []).indexOf(b.stage) < 0) return false;
     if (lineTicked(l, b.stage)) return false;
     if (!matchesView(l)) return false;
