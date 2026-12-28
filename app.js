@@ -932,7 +932,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3630';
+var BUILD_STAMP = 'v2026-12-28-3640';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1737,7 +1737,8 @@ function viewHome() {
       '<span class="srow-n">' + n + '</span>' +
       '<span class="srow-go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
   }).join('');
-  var stageRows = activeStages().map(function (s) {
+  var myStages = activeStages().filter(function (s) { return canSee('stage', s.key); });
+  var stageRows = myStages.map(function (s) {
     var n = counts[s.key] || 0;
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
       '<span class="srow-name">' + esc(s.name) + '</span>' +
@@ -1757,7 +1758,8 @@ function viewHome() {
 
   var kpiToday = today.length;
   var queueTotal = 0;
-  Object.keys(counts).forEach(function (k) { queueTotal += counts[k] || 0; });
+  /* كل دور يشوف عدّاد مراحله هو بس — المدير يشوف الكل */
+  myStages.forEach(function (s) { queueTotal += counts[s.key] || 0; });
   var tIso = todayISO();
   /* طلبيات اتقفلت النهاردة: كل سطورها خلصت وآخر سطر اتقفل النهاردة */
   var kpiDoneToday = 0;
@@ -1815,8 +1817,8 @@ function viewHome() {
     (stopped.length ? '<div class="note">فيه ' + stopped.length + ' طلبية موقوفة. <a href="#/orders">شوفها</a></div>' : '') +
     (boxRows ? '<div class="sec"><h2>الصناديق بتاعتك</h2><span class="sec-sub">اضغط على الصندوق تشوف اللي مستني</span></div>' +
       '<div class="stage-list">' + boxRows + '</div>' : '') +
-    '<div class="sec"><h2>الشغل واقف فين</h2><span class="sec-sub">اضغط على مرحلة تشوف طابورها</span></div>' +
-    '<div class="stage-list">' + stageRows + '</div>' +
+    (myStages.length ? '<div class="sec"><h2>الشغل واقف فين</h2><span class="sec-sub">' + (isManager() ? 'اضغط على مرحلة تشوف طابورها' : 'مرحلتك بس') + '</span></div>' +
+      '<div class="stage-list">' + stageRows + '</div>' : '') +
     '<div class="sec"><h2>آخر الطلبيات</h2><a class="sec-link" href="#/orders">الكل</a></div>' +
     '<div class="olist">' + (rows || '<div class="empty">مفيش طلبيات</div>') + '</div>';
 }
