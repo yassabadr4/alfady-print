@@ -883,7 +883,7 @@ var SCREEN_ROLES = {
   board: [], reports: [], movement: [], docs: ['print'],
   done: [], custdel: [], daysum: [], printrep: [], machrep: [], itemrep: [],
   close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
-  cash: ['deliver'], paid: ['deliver']
+  cash: ['deliver'], paid: ['deliver'], printfollow: ['print']
 };
 var STAGE_ROLE = {
   design: 'designer', print: 'print', press: 'press', cut: 'cut',
@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3510';
+var BUILD_STAMP = 'v2026-12-28-3520';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1431,7 +1431,8 @@ var SIDE_GROUPS = [
     ['#/printrep', 'تقرير الطباعة', 'printrep', ['printrep']],
     ['#/machrep', 'تقرير المكن', 'machrep', ['machrep']],
     ['#/itemrep', 'تحليل الأصناف', 'itemrep', ['itemrep']],
-    ['#/paid', 'سداد الطلبيات', 'cash', ['paid']]
+    ['#/paid', 'سداد الطلبيات', 'cash', ['paid']],
+    ['#/printfollow', 'متابعة الطباعة', 'printrep', ['printfollow']]
   ] },
   { t: 'المالية', items: [
     ['#/cash', 'الخزنة والكاشير', 'cash', ['cash']],
@@ -1620,6 +1621,7 @@ function render() {
     case 'done': if (route.id) doneF.stage = route.id; body = viewDone(); break;
     case 'custdel': body = viewCustDel(); break;
     case 'paid': body = viewPaid(); break;
+    case 'printfollow': body = viewPrintFollow(); break;
     case 'daysum': body = viewDaySum(); break;
     case 'printrep': body = viewPrintRep(); break;
     case 'machrep': body = viewMachRep(); break;
@@ -4444,6 +4446,18 @@ function handleAct(act, el, ev) {
 
     case 'orders-filter': ordersFilter.state = id; render(); break;
     case 'orders-imp': ordersFilter.imp = id; render(); break;
+    case 'pf-month': {
+      var sel = document.querySelector('[data-act="pf-month"]');
+      pfF.month = sel ? sel.value : 'all'; render(); break;
+    }
+    case 'pf-search': pfF.q = (document.getElementById('pf-q') || {}).value || ''; render(); break;
+    case 'export-printfollow': {
+      var pr = [['كبس ورق', 'عدد الاوردر', 'تاريخ التسليم', 'تم', 'تاريخ الطباعه', 'تاريخ الزنكات', 'كود التصميم', 'نوع الورق', 'عدد الورق', 'اسم المصمم', 'تاريخ الطلبيه', 'رقم الطلبيه', 'الاسم']];
+      pfRows().forEach(function (r) {
+        pr.push([r.press, r.orderCount, r.deliverDate, r.done, r.printDate, r.zankatDate, r.designCode, r.paper, r.paperQty, r.designer, r.orderDate, r.orderNo, r.customer]);
+      });
+      exportCSV('متابعة-الطباعة', pr); break;
+    }
     case 'paid-date': {
       paidF.from = (document.getElementById('pd-from') || {}).value || '';
       paidF.to = (document.getElementById('pd-to') || {}).value || '';
@@ -6269,6 +6283,67 @@ function viewPaid() {
     (rows.length > shown.length ? '<div class="hint">بيتعرض ' + shown.length + ' من ' + rows.length + ' — استخدم البحث أو مدى التاريخ.</div>' : '') +
     '<div class="card"><div class="card-body"><div class="tbl-wrap"><table class="tbl">' +
       '<thead>' + head + '</thead><tbody>' + (body || '<tr><td colspan="9" class="empty">مفيش صفوف</td></tr>') + '</tbody></table></div></div></div>';
+}
+/* -------------------- متابعة الطباعة (نفس تقرير الميزان) -------------------- */
+var pfF = { month: 'all', q: '' };
+function pfRows() {
+  var all = db.printFollow || [];
+  var out = all.filter(function (r) { return pfF.month === 'all' || r.month === pfF.month; });
+  if (pfF.q) {
+    var q = pfF.q.trim().toLowerCase(), qn = q.replace(/[^0-9]/g, '');
+    out = out.filter(function (r) {
+      return (r.orderNo || '').indexOf(qn || q) >= 0 || (r.customer || '').toLowerCase().indexOf(q) >= 0 ||
+        (r.paper || '').toLowerCase().indexOf(q) >= 0 || (r.designer || '').toLowerCase().indexOf(q) >= 0;
+    });
+  }
+  return out;
+}
+function viewPrintFollow() {
+  if (!isManager() && !hasPerm('print')) return notManager();
+  var rows = pfRows();
+  var months = {};
+  (db.printFollow || []).forEach(function (r) { months[r.month] = (months[r.month] || 0) + 1; });
+  var doneN = rows.filter(function (r) { return r.done === 'تم'; }).length;
+  var paperQty = 0;
+  rows.forEach(function (r) { paperQty += num(r.paperQty); });
+  var shown = rows.slice(0, 200);
+  var head = '<tr><th>كبس ورق</th><th>عدد الاوردر</th><th>تاريخ التسليم</th><th>تم</th><th>تاريخ الطباعه</th>' +
+    '<th>تاريخ الزنكات</th><th>كود التصميم</th><th>نوع الورق</th><th>عدد الورق</th><th>اسم المصمم</th>' +
+    '<th>تاريخ الطلبيه</th><th>رقم الطلبيه</th><th>الاسم</th></tr>';
+  var body = shown.map(function (r) {
+    return '<tr>' +
+      '<td data-l="كبس ورق">' + esc(r.press || '') + '</td>' +
+      '<td class="num" data-l="عدد الاوردر">' + esc(r.orderCount || '') + '</td>' +
+      '<td data-l="تاريخ التسليم">' + esc(r.deliverDate || '') + '</td>' +
+      '<td data-l="تم">' + (r.done === 'تم' ? '<span class="badge green">تم</span>' : '<span class="badge gray">لم يتم</span>') + '</td>' +
+      '<td data-l="تاريخ الطباعه">' + esc(r.printDate || '') + '</td>' +
+      '<td data-l="تاريخ الزنكات">' + esc(r.zankatDate || '') + '</td>' +
+      '<td data-l="كود التصميم">' + esc(r.designCode || '') + '</td>' +
+      '<td data-l="نوع الورق">' + esc(r.paper || '') + '</td>' +
+      '<td class="num" data-l="عدد الورق">' + esc(r.paperQty || '') + '</td>' +
+      '<td data-l="المصمم">' + esc(r.designer || '') + '</td>' +
+      '<td data-l="تاريخ الطلبيه">' + esc(r.orderDate || '') + '</td>' +
+      '<td data-l="رقم الطلبيه">' + esc(r.orderNo || '') + '</td>' +
+      '<td data-l="الاسم">' + esc(r.customer || '') + '</td></tr>';
+  }).join('');
+  var mopts = '<option value="all">كل الشهور</option>' + Object.keys(months).sort().map(function (m) {
+    return '<option value="' + m + '"' + (pfF.month === m ? ' selected' : '') + '>' + m + ' (' + months[m] + ')</option>';
+  }).join('');
+  return '<div class="page-head"><div><h1>متابعة الطباعة</h1>' +
+      '<div class="sub">نفس تقرير الميزان — كبس ورق · عدد الاوردر · تواريخ الطباعة والزنكات والتسليم · كود التصميم</div></div>' +
+      '<div class="grow"></div><button class="btn sm" data-act="export-printfollow">إلى إكسل</button></div>' +
+    '<div class="money-strip">' +
+      '<div><b>' + rows.length + '</b><span>سطر</span></div>' +
+      '<div><b>' + doneN + '</b><span>تم طباعته</span></div>' +
+      '<div><b>' + money(paperQty) + '</b><span>عدد الورق</span></div>' +
+    '</div>' +
+    '<div class="ofilters"><div class="of-row two">' +
+      '<label class="fld"><span>الشهر</span><select class="sel" data-act="pf-month">' + mopts + '</select></label>' +
+      '<label class="fld"><span>بحث</span><input id="pf-q" placeholder="رقم الطلبية أو الاسم أو المصمم" value="' + esc(pfF.q) + '" data-act="pf-search"></label>' +
+    '</div></div>' +
+    (rows.length > shown.length ? '<div class="hint">بيتعرض ' + shown.length + ' من ' + rows.length + ' — استخدم البحث.</div>' : '') +
+    '<div class="card"><div class="card-body"><div class="tbl-wrap"><table class="tbl">' +
+      '<thead>' + head + '</thead><tbody>' + (body || '<tr><td colspan="13" class="empty">مفيش صفوف</td></tr>') + '</tbody></table></div></div></div>';
 }
 function viewCustDel() {
   if (!isManager()) return notManager();
