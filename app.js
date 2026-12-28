@@ -530,6 +530,17 @@ function hasTotal(o) {
 }
 function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.price == null) n++; }); return n; }
 function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
+/* سعر السطر للعرض: لو السطر ملوش سعر مخزّن وبنعرف إجمالي الطلبية ومالهاش غير سطر واحد،
+   بنقسم الإجمالي على الكمية. غير كده منخترعش حاجة. */
+function lineShow(o, l) {
+  if (l.price != null) return { p: num(l.price), t: num(l.qty) * num(l.price), derived: false };
+  var q = num(l.qty);
+  if (hasTotal(o) && (o.lines || []).length === 1 && q > 0) {
+    var tot = orderTotal(o);
+    return { p: Math.round((tot / q) * 100) / 100, t: tot, derived: true };
+  }
+  return { p: null, t: null, derived: false };
+}
 function openLines() { return orderLines().filter(function (x) { return !x.line.done && !x.order.stopped; }); }
 /* كل سطر شايل مجموعة مراحل من خطة الصنف، وكل مرحلة تتعلّم لما تخلص.
    مفيش ترتيب إلزامي: أي مرحلة تتسجل في أي وقت، واللي بعدها = أول مرحلة لسه متعلمتش. */
@@ -664,7 +675,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2955';
+var BUILD_STAMP = 'v2026-12-28-2960';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3271,8 +3282,8 @@ function printCopy(o, c, tag) {
       '<td class="num" data-l="رقم الصنف">' + esc(l.serial || '') + '</td>' +
       '<td data-l="الوصف">' + esc(l.desc || '') + '</td>' +
       '<td class="num" data-l="الكمية">' + money(l.qty) + '</td>' +
-      '<td class="num" data-l="السعر">' + (l.price == null ? 'بدون سعر' : money(l.price)) + '</td>' +
-      '<td class="num" data-l="الإجمالي">' + (lineTotal(l) == null ? '—' : money(lineTotal(l))) + '</td>' +
+      '<td class="num" data-l="السعر">' + (function (sh) { return sh.p == null ? 'بدون سعر' : money(sh.p); })(lineShow(o, l)) + '</td>' +
+      '<td class="num" data-l="الإجمالي">' + (function (sh) { return sh.t == null ? '—' : money(sh.t); })(lineShow(o, l)) + '</td>' +
       '<td data-l="المصمم">' + esc(l.designer || '') + '</td>' +
       '<td data-l="المستخدم">' + esc(o.createdBy || '') + '</td>' +
       '<td data-l="ملاحظات">' + esc(l.note || '') + '</td>' +
@@ -3406,11 +3417,11 @@ function drawSlipBlock(ctx, o, c, label, y, w, h) {
   ty += 34;
   ctx.fillStyle = '#221f1b'; ctx.font = '25px system-ui, "Segoe UI", Tahoma, sans-serif';
   (o.lines || []).slice(0, 6).forEach(function (l) {
-    var lt = lineTotal(l);
+    var sh = lineShow(o, l);
     ctx.fillText(String(l.itemName || '').slice(0, 34), x + w - 24, ty);
     ctx.fillText(money(l.qty), x + w - 470, ty);
-    ctx.fillText(l.price == null ? '—' : money(l.price), x + w - 610, ty);
-    ctx.fillText(lt == null ? '—' : money(lt), x + 90, ty);
+    ctx.fillText(sh.p == null ? '—' : money(sh.p), x + w - 610, ty);
+    ctx.fillText(sh.t == null ? '—' : money(sh.t), x + 90, ty);
     ty += 34;
   });
   var tot = orderTotal(o), dep = num(o.deposit), rem = Math.max(0, tot - dep);
