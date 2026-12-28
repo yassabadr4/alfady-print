@@ -392,6 +392,30 @@ function migrate(d) {
   }
   /* قاعدة: الاستيراد مابيعلّمش سطر إنه خلص. الحالة بتتحسب من المراحل المتعلّمة بس.
      أي سطر جاي من استيراد وعليه done من غير شغل حقيقي بيترجع لآخر مرحلة متعلمة. */
+  (d.orders || []).forEach(function (o) {
+    if (!o.lines) o.lines = [];
+    if (!o.events) o.events = [];
+    (o.lines || []).forEach(function (l) {
+      if (l.code === undefined) l.code = '';
+      if (l.itemName === undefined) l.itemName = '';
+      if (l.oldCode === undefined) l.oldCode = '';
+      if (!l.plan) l.plan = [];
+      if (!l.doneStages) l.doneStages = [];
+    });
+  });
+  (d.customers || []).forEach(function (c) {
+    if (c.code === undefined) c.code = '';
+    if (c.name === undefined) c.name = '';
+    if (c.phone === undefined) c.phone = '';
+    if (c.mobile === undefined) c.mobile = '';
+    if (c.note === undefined) c.note = '';
+  });
+  (d.items || []).forEach(function (it) {
+    if (it.code === undefined) it.code = '';
+    if (it.name === undefined) it.name = '';
+    if (it.sym === undefined) it.sym = '';
+    if (!it.plan) it.plan = [];
+  });
   if (!d.settings.stageTruth) {
     (d.orders || []).forEach(function (o) {
       (o.lines || []).forEach(function (l) {
@@ -493,6 +517,32 @@ function migrate(d) {
   }
   return d;
 }
+/* كاش الداتا: localStorage بيقف عند 5 ميجا والملف كبر، فبنحتفظ بنسخة في IndexedDB كمان. */
+var IDB_NAME = 'alfady', IDB_STORE = 'kv', idbOk = null, lastPullAt = 0;
+function idbOpen(cb) {
+  if (idbOk === false || !window.indexedDB) { cb(null); return; }
+  var req;
+  try { req = indexedDB.open(IDB_NAME, 1); } catch (e) { idbOk = false; cb(null); return; }
+  req.onupgradeneeded = function () { try { req.result.createObjectStore(IDB_STORE); } catch (e) {} };
+  req.onsuccess = function () { idbOk = true; cb(req.result); };
+  req.onerror = function () { idbOk = false; cb(null); };
+}
+function idbSet(key, val) {
+  idbOpen(function (d) {
+    if (!d) return;
+    try { var tx = d.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).put(val, key); } catch (e) {}
+  });
+}
+function idbGet(key, cb) {
+  idbOpen(function (d) {
+    if (!d) { cb(null); return; }
+    try {
+      var rq = d.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+      rq.onsuccess = function () { cb(rq.result || null); };
+      rq.onerror = function () { cb(null); };
+    } catch (e) { cb(null); }
+  });
+}
 function load() {
   var raw = null;
   try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
@@ -502,7 +552,9 @@ function load() {
   return db;
 }
 function saveLocal() {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('تعذر الحفظ على الجهاز'); }
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { idbSet('db', db); }
+  idbSet('db', db);
+  idbSet('dbAt', Date.now());
 }
 function save() {
   saveLocal();
@@ -529,7 +581,7 @@ function jobType(id) { return byId(db.jobTypes, id); }
 function deptName(code) { for (var i = 0; i < db.departments.length; i++) if (db.departments[i].code === code) return db.departments[i].name; return ''; }
 function orderLines() {
   var out = [];
-  db.orders.forEach(function (o) { o.lines.forEach(function (l) { out.push({ order: o, line: l }); }); });
+  db.orders.forEach(function (o) { (o.lines || []).forEach(function (l) { out.push({ order: o, line: l }); }); });
   return out;
 }
 function orderTotal(o) {
@@ -542,7 +594,7 @@ function hasTotal(o) {
   if (o && o.totalOverride !== undefined && o.totalOverride !== null && o.totalOverride !== '') return true;
   return (o.lines || []).some(function (l) { return l.price != null; });
 }
-function unpricedCount(o) { var n = 0; o.lines.forEach(function (l) { if (l.price == null) n++; }); return n; }
+function unpricedCount(o) { var n = 0; (o.lines || []).forEach(function (l) { if (l.price == null) n++; }); return n; }
 function lineTotal(l) { return l.price == null ? null : num(l.qty) * num(l.price); }
 /* سعر السطر للعرض: لو السطر ملوش سعر مخزّن وبنعرف إجمالي الطلبية ومالهاش غير سطر واحد،
    بنقسم الإجمالي على الكمية. غير كده منخترعش حاجة. */
@@ -707,7 +759,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2990';
+var BUILD_STAMP = 'v2026-12-28-3020';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -955,6 +1007,8 @@ function adoptServerDb(raw) {
   var preBase = basePartsOf(raw);
   db = migrate(raw);
   saveLocal();
+  lastPullAt = Date.now();
+  idbSet('db', db); idbSet('dbAt', lastPullAt);
   var afterFix = (db.settings && db.settings.importFix) || 0;
   if (afterFix !== beforeFix) {
     syncSnap = { base: preBase, orders: {}, notif: {} };
@@ -2004,7 +2058,7 @@ function viewReports() {
   }).filter(function (r) { return r.orders > 0; }).sort(function (a, b) { return b.total - a.total; });
   var custHTML = perCust.map(function (r) {
     return '<a class="orow" href="#/customers">' +
-      '<span class="orow-no">' + esc(r.c.code.replace('C-', '')) + '</span>' +
+      '<span class="orow-no">' + esc(String(r.c.code || '').replace('C-', '')) + '</span>' +
       '<span class="orow-main"><b>' + esc(r.c.name) + '</b><i>' + r.orders + ' طلبية · ' + r.openN + ' سطر شغّال</i></span>' +
       '<span class="orow-side"><b class="num">' + money(r.total) + '</b><i class="rem">باقي ' + money(r.rem) + '</i></span></a>';
   }).join('');
@@ -5099,7 +5153,18 @@ function boot() {
   db = load();
   snapSet();
   render();
-  pullSession(1);
+  /* لو localStorage فشل (الميجا خلصت) بنجيب النسخة من IndexedDB */
+  if (!db.orders || !db.orders.length) {
+    idbGet('db', function (cached) {
+      if (cached && cached.orders && cached.orders.length) { adoptServerDb(cached); render(); }
+    });
+  }
+  /* لو فيه نسخة محفوظة حديثة جدًا مش محتاجين ننزّل 3 ميجا تاني */
+  idbGet('dbAt', function (at) {
+    var age = at ? (Date.now() - at) : Infinity;
+    if (age < 45000) { syncNote('شغال على آخر نسخة محفوظة'); return; }
+    pullSession(1);
+  });
 }
 function pullSession(tries) {
   api('pull').then(function (res) {
