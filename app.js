@@ -664,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2900';
+var BUILD_STAMP = 'v2026-12-28-2910';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1785,8 +1785,13 @@ function viewStages() {
 
 function stageQueue(key) {
   return orderLines().filter(function (x) {
-    return !x.line.done && !x.order.stopped && (x.line.plan || []).indexOf(key) >= 0 &&
-      !lineTicked(x.line, key) && matchesView(x.line);
+    var l = x.line;
+    if (l.done || x.order.stopped) return false;
+    if ((l.plan || []).indexOf(key) < 0) return false;
+    if (lineTicked(l, key)) return false;
+    if (!matchesView(l)) return false;
+    if (OPTIONAL_STAGES[key]) return stageReady(l, key);
+    return currentStage(l) === key;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
