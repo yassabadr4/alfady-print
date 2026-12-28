@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3370';
+var BUILD_STAMP = 'v2026-12-28-3390';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4381,6 +4381,25 @@ function handleAct(act, el, ev) {
       Object.keys(sv).forEach(function (k) { sr[k] = sv[k]; });
       save(); closeModal(); render(); toast('اتحفظ'); break;
     }
+    case 'open-edit': {
+      if (!isManager()) { toast('الرصيد الافتتاحي للمدير بس'); return; }
+      var op = cashOpening();
+      openModal('الرصيد الافتتاحي للخزنة',
+        '<div class="entry-grid">' +
+          '<label class="fld"><span>المبلغ</span><input id="op-amt" type="number" step="any" min="0" inputmode="decimal" value="' + esc(op.amount || '') + '"></label>' +
+          '<label class="fld"><span>التاريخ</span><input id="op-date" type="date" value="' + esc(op.date || todayISO()) + '"></label>' +
+          '<label class="fld wide"><span>ملاحظة</span><input id="op-note" value="' + esc(op.note || '') + '" placeholder="مثال: كاش الدرج أول اليوم"></label>' +
+        '</div><div class="hint" style="margin-top:10px">ده رصيد بداية، مش دفعة على طلبية — مش بيقلل باقي أي عميل.</div>',
+        '<button class="btn primary" data-act="open-save">حفظ</button><button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'open-save': {
+      if (!isManager()) return;
+      db.settings.openingCash = { amount: num(val('op-amt')), date: val('op-date') || todayISO(), note: val('op-note') || '' };
+      audit(null, 'رصيد افتتاحي: ' + money(num(val('op-amt'))));
+      save(); closeModal(); render(); toast('الرصيد الافتتاحي اتحفظ');
+      break;
+    }
     case 'cash-add': {
       var ctyp = (document.getElementById('csh-type') || {}).value || 'in';
       var camt = num(val('csh-amt'));
@@ -6319,7 +6338,11 @@ function collectedAll() {
 }
 function cashManualIn() { var t = 0; cashManual().forEach(function (c) { if (c.type !== 'out') t += num(c.amount); }); return t; }
 function cashManualOut() { var t = 0; cashManual().forEach(function (c) { if (c.type === 'out') t += num(c.amount); }); return t; }
-function cashBalance() { return collectedAll() + cashManualIn() - cashManualOut(); }
+function cashOpening() {
+  var o = (db.settings && db.settings.openingCash) || null;
+  return { amount: o ? num(o.amount) : 0, date: (o && o.date) || '', note: (o && o.note) || '' };
+}
+function cashBalance() { return cashOpening().amount + collectedAll() + cashManualIn() - cashManualOut(); }
 function cashOn(iso) {
   var t = 0;
   cashManual().forEach(function (c) { if (isoLocal(c.at) === iso) t += (c.type === 'out' ? -num(c.amount) : num(c.amount)); });
@@ -6389,10 +6412,18 @@ function viewCash() {
     '<div class="money-strip">' +
       '<div><b>' + money(bal) + '</b><span>رصيد الخزنة</span></div>' +
       '<div><b>' + money(todayCash) + '</b><span>تحصيل النهاردة</span></div>' +
-      '<div><b>' + (hasData ? money(owedSum) : '—') + '</b><span>متبقي على العملاء</span></div>' +
+      '<div><b>' + money(owedSum) + '</b><span>متبقي على العملاء</span></div>' +
       '<div><b>' + money(out) + '</b><span>مصروفات مسجلة</span></div>' +
     '</div>' +
-    (hasData ? '' : '<div class="note">مفيش أي مدفوعات مسجلة لحد دلوقتي — الأرقام دي هتبدأ من الصفر الحقيقي بعد ما نستورد سداد الطلبيات من الميزان. «متبقي على العملاء» متعطّل عمدًا لحد ساعتها.</div>') +
+    '<div class="sec"><h2>الرصيد الافتتاحي</h2><span class="sec-sub">كاش كان موجود في الدرج قبل أي تحصيل — مش دفعة على طلبية</span></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="srow"><span class="srow-name">الرصيد الافتتاحي' +
+        '<i>' + (cashOpening().date ? dmy(cashOpening().date) : 'مش محدد') + (cashOpening().note ? ' · ' + esc(cashOpening().note) : '') + '</i></span>' +
+        '<b>' + money(cashOpening().amount) + '</b>' +
+        (isManager() ? '<button class="btn sm" data-act="open-edit">تعديل</button>' : '') + '</div>' +
+      '<div class="hint" style="margin-top:8px">بيتحسب في رصيد الخزنة، ومش بيتحسب مدفوع على أي طلبية.</div>' +
+    '</div></div>' +
+    (hasData ? '' : '<div class="note">الميزان مفيهوش أي مدفوعات مسجلة، فالخزنة بتبدأ من الصفر. «متبقي على العملاء» = مجموع إجماليات الطلبيات اللي عندنا دلوقتي (2,024 طلبية).</div>') +
     '<div class="sec"><h2>حركة الخزنة</h2><span class="sec-sub">إيراد ومصروف خارج تحصيلات الطلبيات</span></div>' +
     '<div class="card"><div class="card-body"><div class="entry-grid">' +
       '<label class="fld"><span>النوع</span><select id="csh-type"><option value="in">إيراد</option><option value="out">مصروف</option></select></label>' +
