@@ -390,6 +390,20 @@ function migrate(d) {
     });
     d.settings.importFix = 1;
   }
+  /* قاعدة: الاستيراد مابيعلّمش سطر إنه خلص. الحالة بتتحسب من المراحل المتعلّمة بس.
+     أي سطر جاي من استيراد وعليه done من غير شغل حقيقي بيترجع لآخر مرحلة متعلمة. */
+  if (!d.settings.stageTruth) {
+    (d.orders || []).forEach(function (o) {
+      (o.lines || []).forEach(function (l) {
+        if (!l.plan || !l.plan.length) return;
+        var open = l.plan.filter(function (k) { return !OPTIONAL_STAGES[k] && (l.doneStages || []).indexOf(k) < 0; });
+        var realWork = (l.history || []).some(function (h) { return h && h.at > 1000 && String(h.by || '') !== 'استيراد'; });
+        if (l.done && !realWork && open.length) l.done = false;
+        if (!l.done && !open.length && (l.doneStages || []).length) l.done = true;
+      });
+    });
+    d.settings.stageTruth = 1;
+  }
   if (!d.notifications) d.notifications = [];
   if (!d.departments) d.departments = DEPARTMENTS;
   if (!d.settings.stuckHours) d.settings.stuckHours = {};
@@ -675,7 +689,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2960';
+var BUILD_STAMP = 'v2026-12-28-2970';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
