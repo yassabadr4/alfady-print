@@ -939,7 +939,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3680';
+var BUILD_STAMP = 'v2026-12-28-3690';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2790,7 +2790,8 @@ function boxQueue(stage) {
     if (x.line.done || x.order.stopped) return false;
     if (!matchesView(x.line)) return false;
     var l = x.line;
-    if ((l.plan || []).indexOf(stage) < 0) return false;
+    /* السطر الجاي من الميزان: طابور الميزان هو الحقيقة، مش خطة الصنف */
+    if (l.curStages === undefined && (l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
     if (!lineHasQueue(x)) return false;
     /* الصندوق بيعرض اللي واقف على المرحلة دي في شاشة الميزان */
