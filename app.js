@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3440';
+var BUILD_STAMP = 'v2026-12-28-3460';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1906,11 +1906,10 @@ function viewOrders() {
             : (visible.length + ' طلبية' + (visible.length !== all.length ? ' من ' + all.length : '')))
         : (visible.length + ' طلبية فيها شغلك بس')) + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
-    '<div class="filters">' +
+    '<div class="ofilters">' +
+    '<div class="of-row">' +
       '<button class="chip ' + (ordersFilter.mode === 'orders' ? 'on' : '') + '" data-act="orders-mode" data-id="orders">طلبيات</button>' +
       '<button class="chip ' + (ordersFilter.mode === 'lines' ? 'on' : '') + '" data-act="orders-mode" data-id="lines">سطور</button>' +
-    '</div>' +
-    '<div class="filters">' +
       ['all:الكل', 'open:شغّالة', 'done:خلصت', 'stopped:موقوفة'].map(function (x) {
         var k = x.split(':')[0], t = x.split(':')[1];
         return '<button class="chip ' + (ordersFilter.state === k ? 'on' : '') + '" data-act="orders-filter" data-id="' + k + '">' + t + '</button>';
@@ -1923,11 +1922,17 @@ function viewOrders() {
           return '<button class="chip ' + (ordersFilter.imp === k ? 'on' : '') + '" data-act="orders-imp" data-id="' + k + '">' + esc(t) + '</button>';
         }).join('') + '</div>'
       : '') +
-    '<div class="filters">' +
-      '<label class="fld" style="max-width:140px"><span>من</span><input type="date" id="or-from" value="' + esc(ordersFilter.from) + '" data-act="orders-date"></label>' +
-      '<label class="fld" style="max-width:140px"><span>إلى</span><input type="date" id="or-to" value="' + esc(ordersFilter.to) + '" data-act="orders-date"></label>' +
+    '<div class="of-row two">' +
+      '<label class="fld"><span>من تاريخ' + (ordersFilter.from ? ' · ' + dmy(ordersFilter.from) : '') + '</span><input type="date" id="or-from" lang="ar-EG" value="' + esc(ordersFilter.from) + '" data-act="orders-date"></label>' +
+      '<label class="fld"><span>إلى تاريخ' + (ordersFilter.to ? ' · ' + dmy(ordersFilter.to) : '') + '</span><input type="date" id="or-to" lang="ar-EG" value="' + esc(ordersFilter.to) + '" data-act="orders-date"></label>' +
     '</div>' +
-    '<div class="filters">' +
+    '<div class="of-row">' +
+      '<button class="chip" data-act="orders-quick" data-id="today">النهاردة</button>' +
+      '<button class="chip" data-act="orders-quick" data-id="7">آخر 7 أيام</button>' +
+      '<button class="chip" data-act="orders-quick" data-id="30">آخر 30 يوم</button>' +
+      '<button class="chip" data-act="orders-quick" data-id="month">الشهر ده</button>' +
+    '</div>' +
+    '<div class="of-row two">' +
       '<select class="sel" data-act="orders-designer"><option value="all">كل المصممين</option>' +
         designers().map(function (u) { return '<option value="' + esc(u.name) + '"' + (ordersFilter.designer === u.name ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') +
       '</select>' +
@@ -1935,7 +1940,7 @@ function viewOrders() {
         db.items.map(function (it) { return '<option value="' + esc(it.code) + '"' + (ordersFilter.item === String(it.code) ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('') +
       '</select>' +
       ((ordersFilter.from || ordersFilter.to || ordersFilter.designer !== 'all' || ordersFilter.item !== 'all') ? '<button class="btn sm" data-act="orders-clear">مسح الفلاتر</button>' : '') +
-    '</div>' +
+    '</div></div>' +
     '<div class="searchbox"><input id="orders-q" placeholder="رقم الطلبية أو اسم العميل أو الموبايل" value="' + esc(ordersFilter.q) + '" data-act="orders-search"></div>' +
     (visible.length > shown.length ? '<div class="hint" style="margin:-4px 0 8px">بيتعرض ' + shown.length + ' من ' + visible.length + ' — اكتب في البحث يوصلك للباقي.</div>' : '') +
     '<div class="olist" id="orders-body">' + (rows || '<div class="empty">مفيش طلبيات</div>') + '</div>';
@@ -4395,6 +4400,16 @@ function handleAct(act, el, ev) {
 
     case 'orders-filter': ordersFilter.state = id; render(); break;
     case 'orders-imp': ordersFilter.imp = id; render(); break;
+    case 'orders-quick': {
+      var q = id, d0 = new Date();
+      function isoQ(x) { return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+      if (q === 'today') { ordersFilter.from = todayISO(); ordersFilter.to = todayISO(); }
+      else if (q === '7') { ordersFilter.from = isoQ(new Date(d0.getTime() - 6 * 864e5)); ordersFilter.to = todayISO(); }
+      else if (q === '30') { ordersFilter.from = isoQ(new Date(d0.getTime() - 29 * 864e5)); ordersFilter.to = todayISO(); }
+      else if (q === 'month') { ordersFilter.from = isoQ(new Date(d0.getFullYear(), d0.getMonth(), 1)); ordersFilter.to = todayISO(); }
+      render();
+      break;
+    }
     case 'orders-mode': ordersFilter.mode = id; render(); break;
     case 'orders-clear': ordersFilter.from = ''; ordersFilter.to = ''; ordersFilter.designer = 'all'; ordersFilter.item = 'all'; ordersFilter.q = ''; render(); break;
 

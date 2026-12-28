@@ -865,3 +865,23 @@ body{font-size:15.5px}
   .kpi-v{font-size:18px}
   .kpi{padding:12px 13px}
 }
+
+/* فلاتر الطلبيات: شبكة مرتبة */
+.ofilters{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.of-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.of-row .fld{margin:0;max-width:170px}
+.of-row .sel{min-width:170px}
+@media (max-width:767px){
+  .of-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .of-row.two{grid-template-columns:1fr 1fr}
+  .of-row .chip,.of-row .sel{width:100%;min-width:0;max-width:none}
+  .of-row .fld{max-width:none}
+  body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  main.page{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .tabbar{padding-bottom:calc(9px + env(safe-area-inset-bottom))}
+}
+/* السايدبار بيسكرول لوحده */
+.side{max-height:100vh;overflow:hidden}
+.side-nav{overflow-y:auto;flex:1 1 auto;min-height:0;padding-bottom:8px}
+.side-nav::-webkit-scrollbar{width:6px}
+.side-nav::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px}
