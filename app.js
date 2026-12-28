@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3490';
+var BUILD_STAMP = 'v2026-12-28-3500';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1753,10 +1753,21 @@ function viewHome() {
     if (last && isoLocal(last) === tIso) kpiDoneToday++;
   });
   /* متأخرة: سطور واقفة على نفس المرحلة أكتر من 7 أيام */
+  /* متأخرة: سطور عليها سجل مرحلة حقيقي من التطبيق (مش استيراد) وواقفة أكتر من 7 أيام */
   var kpiLate = orderLines().filter(function (x) {
-    if (x.line.done || x.order.stopped) return false;
+    var l = x.line;
+    if (l.done || x.order.stopped) return false;
     if (!lineHasQueue(x)) return false;
-    return hoursInStage(x) > 168;
+    var hist = l.history || [];
+    var lastReal = 0;
+    hist.forEach(function (h) {
+      if (!h || !h.at) return;
+      if (String(h.by || '') === 'استيراد') return;
+      var t = tsMs(h.at) || 0;
+      if (t > lastReal) lastReal = t;
+    });
+    if (!lastReal) return false;
+    return (Date.now() - lastReal) / 3600000 > 168;
   }).length;
   var KPI_ICONS = {
     money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
@@ -1781,7 +1792,7 @@ function viewHome() {
       kpiCard(KPI_ICONS.orders, 'طلبيات النهاردة', kpiToday, dmy(todayISO()), 'k-orders') +
       kpiCard(KPI_ICONS.queue, 'الشغل الواقف', queueTotal, 'سطر في كل الصناديق', 'k-queue') +
       kpiCard(KPI_ICONS.cash, 'طلبيات خلصت النهاردة', kpiDoneToday, 'اتقفلت النهاردة', 'k-done') +
-      kpiCard(KPI_ICONS.money, 'متأخرة', kpiLate, 'سطر واقف أكتر من 7 أيام', 'k-late') +
+      kpiCard(KPI_ICONS.money, 'متأخرة', kpiLate, 'سطر عليه سجل مرحلة من التطبيق وأكتر من 7 أيام', 'k-late') +
     '</div>' +
     (stopped.length ? '<div class="note">فيه ' + stopped.length + ' طلبية موقوفة. <a href="#/orders">شوفها</a></div>' : '') +
     (boxRows ? '<div class="sec"><h2>الصناديق بتاعتك</h2><span class="sec-sub">اضغط على الصندوق تشوف اللي مستني</span></div>' +
