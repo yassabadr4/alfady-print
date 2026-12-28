@@ -38,6 +38,11 @@ function pressPlaceOptions(cur) {
 }
 var STAGE = {};
 STAGES.forEach(function (s, i) { STAGE[s.key] = s; STAGE[s.key].order = i; });
+/* ترتيب عرض المراحل في الخطة (غير ترتيب التنفيذ) — ومكان الكبس بقى اختيار مش مرحلة */
+var PLAN_ORDER = ['design', 'receive', 'film', 'print', 'press', 'cut', 'cover', 'deliver'];
+function planStages() {
+  return PLAN_ORDER.map(function (k) { return STAGE[k]; }).filter(Boolean);
+}
 
 /* ---------------------------- الأقسام ----------------------------------- */
 var DEPARTMENTS = [
@@ -880,7 +885,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3200';
+var BUILD_STAMP = 'v2026-12-28-3220';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1858,10 +1863,12 @@ function lineFormHTML() {
     '</div>';
 }
 
+function planRank(k) { var i = PLAN_ORDER.indexOf(k); return i < 0 ? 90 + (STAGE[k] ? STAGE[k].order : 0) : i; }
 function planChips(l) {
   if (!l.plan || !l.plan.length) return '<div class="plan"><span class="st">بدون مراحل (صنف مخزني)</span></div>';
-  return '<div class="plan">' + (l.plan || []).map(function (k, i) {
-    var cls = lineTicked(l, k) ? 'done' : (i === l.stageIdx ? 'now' : '');
+  var ord = (l.plan || []).slice().sort(function (a, b) { return planRank(a) - planRank(b); });
+  return '<div class="plan">' + ord.map(function (k, i) {
+    var cls = lineTicked(l, k) ? 'done' : (k === currentStage(l) ? 'now' : '');
     var sq = (l.stageQty && l.stageQty[k]) ? ' <b class="sq">' + esc(money(l.stageQty[k])) + '</b>' : '';
     return '<span class="st ' + cls + '">' + esc(stageName(k)) + sq + '</span>';
   }).join('<span class="arrow">‹</span>') + '</div>';
@@ -4557,10 +4564,13 @@ function handleAct(act, el, ev) {
       if (!isManager()) { toast('التعديل للمدير بس'); return; }
       var he = findLine(id); if (!he) return;
       var le = he.line;
-      var planBoxes = STAGES.map(function (st) {
+      var planBoxes = planStages().map(function (st) {
         var on = (le.plan || []).indexOf(st.key) >= 0;
-        return '<label class="rolechk-row"><input type="checkbox" data-edit-stage="' + st.key + '"' + (on ? ' checked' : '') + '> ' + esc(st.name) +
-          (lineTicked(le, st.key) ? ' <span class="tickdone">خلصت</span>' : '') + '</label>';
+        var pp = (st.key === 'press')
+          ? '<select id="ed-pressplace" class="pp-inline" title="مكان الكبس">' + pressPlaceOptions(le.pressPlace || '') + '</select>'
+          : '';
+        return '<label class="rolechk-row' + (pp ? ' pp-row' : '') + '"><input type="checkbox" data-edit-stage="' + st.key + '"' + (on ? ' checked' : '') + '> ' + esc(st.name) +
+          (lineTicked(le, st.key) ? ' <span class="tickdone">خلصت</span>' : '') + pp + '</label>';
       }).join('');
       openModal('تعديل سطر — ' + he.order.no,
         '<div class="entry-grid">' +
@@ -4569,7 +4579,6 @@ function handleAct(act, el, ev) {
           '<label class="fld"><span>الكمية</span><input id="ed-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(le.qty) + '"></label>' +
           '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>' +
           '<label class="fld wide"><span>المصمم</span><select id="ed-designer">' + designerOptions(le.designer) + '</select></label>' +
-          '<label class="fld"><span>مكان الكبس</span><select id="ed-pressplace">' + pressPlaceOptions(le.pressPlace || '') + '</select></label>' +
           '<label class="fld wide"><span>ملاحظات</span><input id="ed-note" value="' + esc(le.note || '') + '"></label>' +
           '<label class="fld"><span>كود قديم</span><input id="ed-oldcode" dir="ltr" value="' + esc(le.oldCode || '') + '"></label>' +
           '<label class="fld"><span>سبلمشن</span><input id="ed-sub" value="' + esc(le.sub || '') + '"></label>' +
@@ -4578,7 +4587,7 @@ function handleAct(act, el, ev) {
         '<div class="sec" style="margin-top:14px"><h2>خطة المراحل</h2><span class="sec-sub">اللي عليها «خلصت» متسجل خلاص</span></div>' +
         '<div class="rolechk">' + planBoxes + '</div>' +
         '<div class="sec" style="margin-top:12px"><h2>كمية كل مرحلة</h2><span class="sec-sub">سيبها فاضية لو المرحلة بتاخد الكمية كلها</span></div>' +
-        '<div class="stage-qty">' + STAGES.map(function (st) {
+        '<div class="stage-qty">' + planStages().map(function (st) {
           var v = (le.stageQty && le.stageQty[st.key]) ? le.stageQty[st.key] : '';
           return '<label class="sq-row"><span>' + esc(st.name) + '</span>' +
             '<input class="num-in" type="number" step="any" min="0" inputmode="decimal" data-stage-qty="' + st.key + '" value="' + (v === '' ? '' : esc(v)) + '" placeholder="الكل"></label>';
@@ -4598,7 +4607,7 @@ function handleAct(act, el, ev) {
         if (cb.checked) picked2.push(cb.getAttribute('data-edit-stage'));
       });
       if (!picked2.length) { toast('اختار مرحلة واحدة على الأقل'); return; }
-      picked2.sort(function (a, b) { return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99); });
+      picked2.sort(function (a, b) { return planRank(a) - planRank(b); });
       var dropped = (ls.doneStages || []).filter(function (k) { return picked2.indexOf(k) < 0; });
       ls.qty = q2;
       ls.price = pr === '' ? null : num(pr);
