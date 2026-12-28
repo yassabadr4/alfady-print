@@ -757,8 +757,30 @@ function currentAccount() {
 }
 function myRole() { var a = currentAccount(); return a ? a.role : ''; }
 function isManager() { return myRole() === 'manager'; }
+var BASE_ROLES = [
+  ['designer', 'مصمم'], ['code', 'تكويد'], ['receive', 'استقبال'], ['print', 'طباعة'],
+  ['offset', 'اوفست'], ['film', 'تصوير افلام'], ['cover', 'تغطية'], ['press', 'كبس'],
+  ['cut', 'تقطيع'], ['cnc', 'سي إن سي'], ['mold', 'اسطمبة'], ['store', 'مخزن'],
+  ['deliver', 'تسليم/مبيعات'], ['cashier', 'كاشير'], ['manager', 'مدير']
+];
+/* أي مرحلة جديدة في النظام بيظهر لها دور تلقائيًا */
+function roleList() {
+  var out = BASE_ROLES.map(function (r) { return { key: r[0], name: r[1] }; });
+  var have = {}; out.forEach(function (r) { have[r.key] = 1; });
+  var SKIP = { design: 1 };
+  STAGES.forEach(function (st) { if (SKIP[st.key] || have[st.key]) return; out.push({ key: st.key, name: st.name }); have[st.key] = 1; });
+  return out;
+}
 function roleLabel(r) {
-  return ({ manager: 'مدير', designer: 'مصمم', code: 'تكويد + استقبال', print: 'طباعة', deliver: 'تسليم' })[r] || 'مصمم';
+  var list = roleList();
+  for (var i = 0; i < list.length; i++) if (list[i].key === r) return list[i].name;
+  return r || 'مصمم';
+}
+function roleCheckboxes(selected) {
+  var cur = selected || [];
+  return roleList().map(function (r) {
+    return '<label><input type="checkbox" data-role="' + r.key + '"' + (cur.indexOf(r.key) >= 0 ? ' checked' : '') + '> ' + esc(r.name) + '</label>';
+  }).join('');
 }
 var BOXES = [
   { key: 'receive', perm: 'code',    name: 'استقبال', stage: 'receive' },
@@ -782,7 +804,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3110';
+var BUILD_STAMP = 'v2026-12-28-3130';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3362,8 +3384,8 @@ function viewTeam() {
       '<span class="orow-main"><b>' + esc(u.name) + (me ? ' <i class="me">(انت)</i>' : '') + '</b>' +
         '<i>@' + esc(u.username) + ' · ' + esc(rolesOf(u).map(roleLabel).join(' + ')) + (teamPhone(u.name) ? ' · ' + esc(teamPhone(u.name)) : ' · مفيش موبايل') + '</i></span>' +
       '<span class="orow-side">' +
-        '<button class="btn sm" data-act="team-roles" data-id="' + u.id + '">الأدوار</button>' +
-        '<button class="btn sm" data-act="team-phone" data-name="' + esc(u.name) + '">الموبايل</button>' +
+        (u.disabled ? '<span class="badge red">موقوف</span> ' : '') +
+        '<button class="btn sm" data-act="team-edit" data-id="' + u.id + '">تعديل</button>' +
         '<button class="btn sm" data-act="team-reset" data-id="' + u.id + '">كلمة السر</button>' +
         (me ? '' : '<button class="btn sm danger" data-act="team-del" data-id="' + u.id + '">حذف</button>') +
       '</span></div>';
@@ -3371,6 +3393,18 @@ function viewTeam() {
   return dataTabsHTML() +
     '<div class="page-head"><div><h1>الحسابات</h1><div class="sub">كل واحد باسم مستخدم وكلمة سر — بتتحفظ على السيرفر</div></div></div>' +
     '<div class="olist">' + (rows || '<div class="empty">مفيش حسابات غير حسابك</div>') + '</div>' +
+    '<div class="sec"><h2>المصممين</h2><span class="sec-sub">' + designers().length + ' اسم — من غير حساب دخول</span></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="dlist">' + (designers().map(function (u) {
+        var hasAcct = (acctList || []).some(function (a) { return a.name === u.name; });
+        return '<span class="dchip">' + esc(u.name) + (hasAcct ? ' <i class="me">حساب</i>' : '') + '</span>';
+      }).join('') || '<span class="hint">مفيش مصممين</span>') + '</div>' +
+      '<div class="entry-foot" style="margin-top:10px">' +
+        '<input id="d-new" placeholder="اسم المصمم" style="flex:1;min-width:180px">' +
+        '<button class="btn primary" data-act="designer-add">أضف مصمم</button>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:6px">الأسماء دي هي اللي بتظهر في قايمة «المصمم» عند إدخال سطر جديد.</div>' +
+    '</div></div>' +
     '<div class="sec"><h2>أرقام الواتساب</h2><span class="sec-sub">' + phoneFilled() + ' من ' + db.team.length + ' عندهم رقم — اكتبهم مرة واحدة واحفظ</span></div>' +
     '<div class="card"><div class="card-body">' +
       '<div class="phone-list">' + db.team.map(function (u) {
@@ -3390,15 +3424,12 @@ function viewTeam() {
       '<label class="fld wide"><span>رقم الواتساب (التنبيهات والرسايل بتوصل عليه)</span><input id="ntm-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx"></label>' +
       '<div class="hint wide" style="margin:-6px 0 4px">مش إجباري، بس من غيره مفيش واتساب بيوصله — تقدر تكمّله بعدين من «أرقام الواتساب» تحت.</div>' +
       '<div class="fld wide"><span>الأدوار (يقدر ياخد أكتر من دور)</span>' +
-        '<div class="rolechk">' +
-          '<label><input type="checkbox" id="ntm-r-designer" checked> مصمم</label>' +
-          '<label><input type="checkbox" id="ntm-r-code"> تكويد + استقبال</label>' +
-          '<label><input type="checkbox" id="ntm-r-print"> طباعة</label>' +
-          '<label><input type="checkbox" id="ntm-r-deliver"> تسليم</label>' +
-          '<label><input type="checkbox" id="ntm-r-manager"> مدير</label>' +
+        '<div class="rolechk" id="ntm-roles">' +
+          roleList().map(function (r) {
+            return '<label><input type="checkbox" data-role="' + r.key + '"' + (r.key === 'designer' ? ' checked' : '') + '> ' + esc(r.name) + '</label>';
+          }).join('') +
         '</div></div>' +
-      '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة</button>' +
-        '<button class="btn" data-act="team-bulk">اعمل حسابات لكل الفريق</button>' +
+      '</div><div class="entry-foot"><button class="btn primary" data-act="team-new">إضافة الحساب</button>' +
         '<span class="err" id="team-err"></span></div></div></div>' +
     (createdAccounts.length
       ? '<div class="sec"><h2>الحسابات اللي اتعملت دلوقتي</h2><span class="sec-sub">كلمات السر تظهر هنا مرة واحدة — نزّلها وسلّمها لكل واحد بنفسك</span></div>' +
@@ -4947,13 +4978,61 @@ function handleAct(act, el, ev) {
       });
       break;
     }
+    case 'designer-add': {
+      if (!isManager()) { toast('المدير بس'); return; }
+      var dn = val('d-new').trim();
+      if (!dn) { toast('اكتب اسم المصمم'); return; }
+      if (db.team.some(function (u) { return u.name === dn; })) { toast('الاسم موجود بالفعل'); return; }
+      db.team.push({ id: uid('u-'), name: dn, role: 'designer', roles: ['designer'] });
+      save(); render(); toast('اتضاف: ' + dn);
+      break;
+    }
+    case 'team-edit': {
+      if (!isManager()) { toast('المدير بس'); return; }
+      var ue = (acctList || []).filter(function (x) { return x.id === id; })[0];
+      if (!ue) { toast('الحساب مش موجود'); return; }
+      var curR = rolesOf(ue);
+      var ropts = roleCheckboxes(curR);
+      openModal('تعديل حساب — ' + ue.name,
+        '<div class="entry-grid">' +
+          '<label class="fld"><span>الاسم</span><input id="te-name" value="' + esc(ue.name || '') + '"></label>' +
+          '<label class="fld"><span>اسم المستخدم</span><input id="te-user" dir="ltr" value="' + esc(ue.username || '') + '" autocomplete="off"></label>' +
+          '<label class="fld wide"><span>رقم الواتساب</span><input id="te-phone" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx" value="' + esc(teamPhone(ue.name) || '') + '"></label>' +
+          '<div class="fld wide"><span>الأدوار</span><div class="rolechk">' + ropts + '</div></div>' +
+          '<div class="fld wide"><span>حالة الحساب</span>' +
+            '<label class="rolechk-row"><input type="checkbox" id="te-disabled"' + (ue.disabled ? ' checked' : '') + '> إيقاف الحساب (مايقدرش يسجّل دخول)</label>' +
+          '</div>' +
+        '</div>' +
+        '<div class="hint" style="margin-top:8px">لو غيّرت الاسم، الشغل المسند بالاسم القديم بيفضل زي ما هو — غيّره من الطلبيات لو محتاج.</div>',
+        '<button class="btn primary" data-act="team-edit-save" data-id="' + ue.id + '">حفظ</button>' +
+        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      break;
+    }
+    case 'team-edit-save': {
+      if (!isManager()) { toast('المدير بس'); return; }
+      var eu = (acctList || []).filter(function (x) { return x.id === id; })[0] || {};
+      var nm = val('te-name').trim(), un = val('te-user').trim().toLowerCase(), ph = val('te-phone').trim();
+      var dis = !!(document.getElementById('te-disabled') && document.getElementById('te-disabled').checked);
+      var pk = [];
+      [].forEach.call(document.querySelectorAll('#modal-root [data-role]'), function (cb) { if (cb.checked) pk.push(cb.getAttribute('data-role')); });
+      if (!nm) { toast('اكتب الاسم'); return; }
+      if (!/^[a-z0-9._-]{3,}$/.test(un)) { toast('اسم المستخدم حروف إنجليزي وأرقام (٣ على الأقل)'); return; }
+      if (!pk.length) { toast('اختار دور واحد على الأقل'); return; }
+      var tm = db.team.filter(function (x) { return x.id === id || (eu.name && x.name === eu.name); })[0];
+      if (!tm) { tm = { id: id, name: nm, role: pk[0] }; db.team.push(tm); }
+      tm.name = nm; tm.roles = pk; tm.role = (pk.indexOf('manager') >= 0 ? 'manager' : pk[0]); tm.phone = ph;
+      save();
+      api('users.update', { userId: id, name: nm, username: un, disabled: dis }).then(function (r) {
+        if (!r || !r.ok) { toast((r && r.error) || 'مش عارف أحفظ على السيرفر'); return; }
+        acctList = null; closeModal(); render(); toast('اتحفظ');
+      }).catch(function () { toast('تعذر الحفظ على السيرفر — جرّب تاني'); });
+      break;
+    }
     case 'team-roles': {
       var ru = (acctList || []).filter(function (x) { return x.id === id; })[0];
       if (!ru) return;
       var cur = rolesOf(ru);
-      var opts = [['designer', 'مصمم'], ['code', 'تكويد + استقبال'], ['print', 'طباعة'], ['deliver', 'تسليم'], ['manager', 'مدير']].map(function (x) {
-        return '<label class="rolechk-row"><input type="checkbox" data-role="' + x[0] + '"' + (cur.indexOf(x[0]) >= 0 ? ' checked' : '') + '> ' + x[1] + '</label>';
-      }).join('');
+      var opts = roleCheckboxes(cur);
       openModal('أدوار ' + ru.name, '<div class="rolechk">' + opts + '</div>' +
         '<div class="hint" style="margin-top:10px">المدير بيشوف كل حاجة. تكويد+استقبال بيفتح صندوق الاستقبال، وطباعة صندوق الطباعة، وتسليم صندوق التسليم.</div>',
         '<button class="btn primary" data-act="team-roles-save" data-id="' + ru.id + '">حفظ</button>' +

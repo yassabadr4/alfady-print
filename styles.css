@@ -711,3 +711,8 @@ table.ptbl td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .pchip{flex:none;height:38px;padding:0 14px;border:1px solid var(--line);border-radius:19px;background:#fff;
   color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer;white-space:nowrap}
 .pchip.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+
+/* ---------------- قايمة المصممين ---------------- */
+.dlist{display:flex;flex-wrap:wrap;gap:8px}
+.dchip{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);border-radius:16px;background:#fff;font-size:13.5px}
+.dchip .me{font-style:normal;font-size:11px;color:var(--brand);font-weight:700}
