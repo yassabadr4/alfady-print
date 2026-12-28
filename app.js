@@ -939,7 +939,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3690';
+var BUILD_STAMP = 'v2026-12-28-3700';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2328,9 +2328,8 @@ function stageQueue(key) {
   return orderLines().filter(function (x) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
-    if (!matchesView(l)) return false;
     if (!lineHasQueue(x)) return false;
-    /* شاشة المرحلة في الميزان هي المرجع */
+    /* شاشة المرحلة في الميزان هي المرجع — كل سطور المرحلة، مش المخصص لليوزر */
     return lineStageList(l).indexOf(key) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
@@ -2409,11 +2408,6 @@ function viewStage(key) {
             return '<button class="pchip' + (pressFilter === p.key ? ' on' : '') + '" data-act="press-filter" data-id="' + p.key + '">' + esc(p.name) + '</button>';
           }).join('') +
         '</div>'
-      : '') +
-    (viewAs() !== 'all'
-      ? '<div class="note">' + (isManager()
-          ? 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس. من فوق تقدر ترجع تشوف الكل.'
-          : 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس — اللي متسجل عليك.') + '</div>'
       : '') +
     (q.length
       ? (qAll.length > q.length
@@ -2788,7 +2782,6 @@ function workshopQueue(key) {
 function boxQueue(stage) {
   return orderLines().filter(function (x) {
     if (x.line.done || x.order.stopped) return false;
-    if (!matchesView(x.line)) return false;
     var l = x.line;
     /* السطر الجاي من الميزان: طابور الميزان هو الحقيقة، مش خطة الصنف */
     if (l.curStages === undefined && (l.plan || []).indexOf(stage) < 0) return false;
