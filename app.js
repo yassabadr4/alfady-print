@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3500';
+var BUILD_STAMP = 'v2026-12-28-3510';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2801,6 +2801,8 @@ function movementRows() {
   var to = moveFilter.to ? new Date(moveFilter.to + 'T23:59:59').getTime() : null;
   return orderLines().filter(function (x) {
     if (x.line.done || x.order.stopped) return false;
+    /* زي الميزان: الحركة غير المنفذة = السطور اللي واقفة على مرحلة في الشاشات */
+    if (!lineHasQueue(x)) return false;
     var t = x.order.createdAt || dateMs(x.order.date) || 0;
     if (from && t < from) return false;
     if (to && t > to) return false;
