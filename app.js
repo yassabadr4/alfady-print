@@ -660,7 +660,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2850';
+var BUILD_STAMP = 'v2026-12-28-2860';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2613,7 +2613,7 @@ var MIZ_LINK_COLS = ['order_no', 'customer_code'];
 var mizImp = { money: null, link: null, result: '', resultLink: '' };
 
 function getMizText(kind, cb) {
-  var elId = kind === 'money' ? 'miz-money-file' : (kind === 'exec' ? 'miz-exec-file' : 'miz-link-file');
+  var elId = kind === 'money' ? 'miz-money-file' : (kind === 'exec' ? 'miz-exec-file' : (kind === 'daily' ? 'miz-daily-file' : 'miz-link-file'));
   var el = document.getElementById(elId);
   if (el && el.files && el.files[0]) {
     readTextFile(elId, function (t) { mizImp[kind + 'Text'] = t; cb(t); });
@@ -2851,6 +2851,106 @@ function mizExecApply(text) {
   save();
   return log;
 }
+
+/* ------------------ شغل الميزان اليومي (طلبيات النهاردة) ------------------ */
+var MIZ_DAILY_COLS = ['رقم الطلبيه', 'تاريخ الطلبيه', 'رقم العميل', 'الاسم', 'رقم الصنف', 'تليفون', 'موبيل', 'الاجمالى', 'ملاحظات', 'موقوف'];
+function mizSymItem(code) {
+  var pre = String(code || '').match(/^[^0-9]+/);
+  var pfx = pre ? pre[0].toLowerCase() : '';
+  if (!pfx) return null;
+  var best = null;
+  db.items.forEach(function (it) {
+    var sym = String(it.sym || '').toLowerCase();
+    if (!sym) return;
+    if (pfx === sym || (pfx.indexOf(sym) === 0)) {
+      if (!best || sym.length > String(best.sym || '').length) best = it;
+    }
+  });
+  return best;
+}
+function mizDailyParse(text) {
+  var rows = csvRows(text);
+  if (rows.length && !/^[0-9]/.test(rows[0][0])) rows = rows.slice(1);
+  var byOrder = {}, order = [];
+  rows.forEach(function (r, idx) {
+    if (!r || !r.length) return;
+    var no = String(r[0] || '').replace(/[^0-9]/g, '');
+    if (!no) return;
+    if (!byOrder[no]) { byOrder[no] = []; order.push(no); }
+    byOrder[no].push({ row: r, line: idx + 2 });
+  });
+  return { order: order, byOrder: byOrder, rows: rows.length };
+}
+function mizDailyDry(text) {
+  var p = mizDailyParse(text);
+  var res = { rows: p.rows, orders: p.order.length, fresh: 0, existing: [], newLines: 0, newCustomers: [], stopped: 0, noTotal: 0, noItem: [], sumTotal: 0 };
+  p.order.forEach(function (no) {
+    if (mizFindOrder(no)) { res.existing.push(no); return; }
+    res.fresh++;
+    var first = p.byOrder[no][0].row;
+    if (String(first[9] || '').trim() === '1' || /نعم|موقوف/.test(String(first[9] || ''))) res.stopped++;
+    if (csvNum(first[7]) == null) res.noTotal++;
+    var code = String(first[2] || '').replace(/[^0-9]/g, '');
+    if (code) {
+      var ex = db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0];
+      if (!ex && res.newCustomers.indexOf(code) < 0) res.newCustomers.push(code);
+    }
+    p.byOrder[no].forEach(function (x) {
+      var r = x.row;
+      var it = mizSymItem(r[4]);
+      if (!it && res.noItem.indexOf(String(r[4])) < 0) res.noItem.push(String(r[4]));
+      res.newLines++;
+    });
+  });
+  return res;
+}
+function mizDailyApply(text) {
+  var p = mizDailyParse(text);
+  var log = { at: Date.now(), by: userName(), kind: 'daily', rows: p.rows, orders: p.order.length, created: 0, lines: 0, customers: [], skipped: [], stopped: 0, noTotal: 0, noItem: [] };
+  p.order.forEach(function (no) {
+    if (mizFindOrder(no)) { log.skipped.push(no + ' (موجودة)'); return; }
+    var first = p.byOrder[no][0].row;
+    var code = String(first[2] || '').replace(/[^0-9]/g, '');
+    var c = code ? db.customers.filter(function (x) { return String(x.code || '').replace('C-', '') === code; })[0] : null;
+    if (code && !c) {
+      c = { id: 'c-imp-' + code, code: 'C-' + code, name: String(first[3] || '').trim() || ('عميل ' + code), phone: String(first[5] || '').trim(), mobile: String(first[6] || '').trim(), note: '' };
+      db.customers.push(c);
+      log.customers.push(c.code + ' — ' + c.name);
+    }
+    var stopped = String(first[9] || '').trim() === '1' || /نعم|موقوف/.test(String(first[9] || ''));
+    if (stopped) log.stopped++;
+    var lines = [];
+    p.byOrder[no].forEach(function (x) {
+      var r = x.row;
+      var it = mizSymItem(r[4]);
+      if (!it) { log.noItem.push(String(r[4])); }
+      var plan = (it && it.plan && it.plan.length) ? it.plan.slice() : ['deliver'];
+      lines.push({
+        id: uid('l-'), serial: nextSerial(), sym: it ? (it.sym || '') : '', image: '',
+        itemId: it ? it.id : '', itemCode: it ? it.code : '', itemName: it ? it.name : ('صنف ' + String(r[4] || '')),
+        departmentCode: '', desc: '', material: '', rawQty: '', oldCode: String(r[4] || ''), sub: '', topWidth: '',
+        qty: 1, price: null, designer: '', note: '',
+        jobTypeId: '', plan: plan, stageIdx: 0, doneStages: [], done: false, history: [], versions: [], reprints: []
+      });
+    });
+    var tot = csvNum(first[7]);
+    var iso = isodate2(first[1]);
+    var o = {
+      id: 'o-imp-' + no, no: Number(no), date: iso || todayISO(), customerId: c ? c.id : '',
+      note: String(first[8] || '').trim(), deposit: 0, stopped: stopped, rush: false, pub: 'imp' + no,
+      createdBy: 'استيراد يومي', createdAt: iso ? (dateMs(iso) || Date.now()) : Date.now(),
+      lines: lines, events: [{ at: Date.now(), by: userName(), text: 'استيراد من الميزان (شغل اليوم)' }]
+    };
+    if (tot != null) o.totalOverride = tot; else log.noTotal++;
+    db.orders.push(o);
+    log.created++; log.lines += lines.length;
+  });
+  if (!db.importLog) db.importLog = [];
+  db.importLog.unshift(log);
+  if (db.importLog.length > 10) db.importLog.length = 10;
+  save();
+  return log;
+}
 function mizResultHTML(res) {
   if (!res) return '';
   var lines = [];
@@ -2897,6 +2997,15 @@ function viewMizImport() {
       '<input type="file" id="miz-link-file" accept=".csv,text/csv" data-act="miz-link-file">' +
       '<div class="flex" style="margin-top:10px"><button class="btn primary" data-act="miz-link-apply">اربط العملاء</button></div>' +
       (mizImp.resultLink ? mizResultHTML(mizImp.resultLink) : '') +
+    '</div></div>' +
+    '<div class="card"><div class="card-body">' +
+      '<div class="sec" style="margin:0 0 8px"><h2>شغل الميزان اليومي</h2><span class="sec-sub">طلبيات النهاردة — بتنزل شغل حي في الطوابير</span></div>' +
+      '<div class="hint" style="margin-bottom:8px">العمود بالترتيب: ' + esc(MIZ_DAILY_COLS.join(', ')) + '</div>' +
+      '<input type="file" id="miz-daily-file" accept=".csv,text/csv" data-act="miz-daily-file">' +
+      '<div class="flex" style="margin-top:10px"><button class="btn" data-act="miz-daily-dry">تجربة بدون حفظ</button>' +
+      '<button class="btn primary" data-act="miz-daily-apply">نزّل شغل اليوم</button></div>' +
+      '<div class="hint" style="margin-top:8px">الصنف بيتعرف من أول حروف رقم الصنف (زي T25425 = ترانسفير)، والكمية بتتسجل 1 لأن الملف مفيهوش كمية، والإجمالي من عمود الاجمالى.</div>' +
+      (mizImp.resultDaily ? mizResultHTML(mizImp.resultDaily) : '') +
     '</div></div>' +
     '<div class="card"><div class="card-body">' +
       '<div class="sec" style="margin:0 0 8px"><h2>ملف الشغل المنفذ</h2><span class="sec-sub">طلبيات خلصت خلاص في الميزان — مش بتنزل طوابير</span></div>' +
@@ -4103,6 +4212,22 @@ function handleAct(act, el, ev) {
         mizImp.result = mizMoneyApply(text);
         render();
         toast('اتظبط ' + mizImp.result.applied + ' طلبية');
+      });
+      break;
+    }
+    case 'miz-daily-file': { readTextFile('miz-daily-file', function (t) { mizImp.dailyText = t; toast('اتقرا ملف شغل اليوم'); }); break; }
+    case 'miz-daily-dry': {
+      getMizText('daily', function (text) { mizImp.resultDaily = mizDailyDry(text); render(); toast('تجربة: ' + mizImp.resultDaily.fresh + ' طلبية جديدة'); });
+      break;
+    }
+    case 'miz-daily-apply': {
+      if (!isManager()) { toast('للمدير بس'); return; }
+      getMizText('daily', function (text) {
+        var dry = mizDailyDry(text);
+        if (!dry.fresh) { toast('مفيش طلبيات جديدة في الملف'); return; }
+        mizImp.resultDaily = mizDailyApply(text);
+        render();
+        toast('نزل ' + mizImp.resultDaily.created + ' طلبية شغل');
       });
       break;
     }
