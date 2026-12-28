@@ -782,12 +782,11 @@ function stageLabel(l) {
 function stageCounts() {
   var c = {};
   STAGES.forEach(function (s) { c[s.key] = 0; });
-  openLinesView().filter(lineHasQueue).forEach(function (x) {
-    lineStageList(x.line).forEach(function (k) {
-      if (!k) return;
-      if (c[k] === undefined) c[k] = 0;
-      c[k] += 1;
-    });
+  openLines().filter(lineHasQueue).forEach(function (x) {
+    var k = currentStage(x.line);
+    if (!k) return;
+    if (c[k] === undefined) c[k] = 0;
+    c[k] += 1;
   });
   return c;
 }
@@ -939,7 +938,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3700';
+var BUILD_STAMP = 'v2026-12-28-3710';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2329,8 +2328,8 @@ function stageQueue(key) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
     if (!lineHasQueue(x)) return false;
-    /* شاشة المرحلة في الميزان هي المرجع — كل سطور المرحلة، مش المخصص لليوزر */
-    return lineStageList(l).indexOf(key) >= 0;
+    /* كل سطور المرحلة، والمرحلة بتعرض بس اللي «دلوقتي» واقف عندها */
+    return currentStage(l) === key;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -2787,8 +2786,8 @@ function boxQueue(stage) {
     if (l.curStages === undefined && (l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
     if (!lineHasQueue(x)) return false;
-    /* الصندوق بيعرض اللي واقف على المرحلة دي في شاشة الميزان */
-    return lineStageList(l).indexOf(stage) >= 0;
+    /* الصندوق بيعرض اللي «دلوقتي» واقف على المرحلة دي */
+    return currentStage(l) === stage;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
