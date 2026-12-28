@@ -567,7 +567,16 @@ function resetAll() {
 }
 
 /* ------------------------------- استعلامات ------------------------------- */
-function cust(id) { return byId(db.customers, id) || { name: '—', code: '', phone: '' }; }
+var custNames = {};
+function cust(id) {
+  var c = byId(db.customers, id);
+  if (c) return c;
+  return { name: custNames[id] || '—', code: '', phone: '' };
+}
+function buildCustNames(raw) {
+  custNames = {};
+  ((raw && raw.orders) || []).forEach(function (o) { if (o && o.customerId && o.__cust) custNames[o.customerId] = o.__cust; });
+}
 function itemById(id) { return byId(db.items, id); }
 function itemByCode(code) { for (var i = 0; i < db.items.length; i++) if (String(db.items[i].code) === String(code)) return db.items[i]; return null; }
 function reprintCount(l) { return (l.reprints || []).length; }
@@ -759,7 +768,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3020';
+var BUILD_STAMP = 'v2026-12-28-3030';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -997,18 +1006,27 @@ var syncSnap = null;
 var lastPushBytes = 0;
 function basePartsOf(d) {
   return JSON.stringify({
-    customers: d.customers, items: d.items, team: d.team, settings: d.settings,
+    customers: d._custLite ? null : d.customers, items: d.items, team: d.team, settings: d.settings,
     departments: d.departments, jobTypes: d.jobTypes
   });
 }
 function snapParts() { return basePartsOf(db); }
 function adoptServerDb(raw) {
   var beforeFix = (raw && raw.settings) ? (raw.settings.importFix || 0) : 0;
+  var lite = !!(raw && raw.lite) || !(raw && raw.customers);
+  var hadCust = (db && !db._isSeed && db.customers && db.customers.length) ? db.customers : null;
+  buildCustNames(raw);
   var preBase = basePartsOf(raw);
   db = migrate(raw);
-  saveLocal();
+  if (lite) {
+    if (hadCust) { db.customers = hadCust; }
+    else { db.customers = []; db._custLite = 1; }
+  }
   lastPullAt = Date.now();
-  idbSet('db', db); idbSet('dbAt', lastPullAt);
+  db.cv = 3;
+  /* بنكتب في الكاش بس لما تكون قائمة العملاء معانا، عشان الكاش يفضل كامل */
+  if (!db._custLite) { saveLocal(); try { idbSet('db', db); } catch (e0) {} }
+  try { idbSet('dbAt', lastPullAt); } catch (e1) {}
   var afterFix = (db.settings && db.settings.importFix) || 0;
   if (afterFix !== beforeFix) {
     syncSnap = { base: preBase, orders: {}, notif: {} };
@@ -1024,6 +1042,27 @@ function snapSet() {
   (db.orders || []).forEach(function (o) { m[o.id] = JSON.stringify(o); });
   (db.notifications || []).forEach(function (x) { n[x.id] = 1; });
   syncSnap = { base: snapParts(), orders: m, notif: n };
+}
+var custLoading = false, custCbs = [];
+function loadCustomers(cb) {
+  if (!db || !db._custLite) { if (cb) cb(); return; }
+  if (cb) custCbs.push(cb);
+  if (custLoading) return;
+  custLoading = true;
+  api('customers.get').then(function (r) {
+    custLoading = false;
+    if (r && r.ok) {
+      db.customers = r.customers || [];
+      delete db._custLite;
+      delete db._isSeed;
+      snapSet();
+      saveLocal();
+      try { idbSet('db', db); idbSet('dbAt', lastPullAt); } catch (e) {}
+    }
+    var cbs = custCbs.slice(); custCbs = [];
+    cbs.forEach(function (f) { try { f(); } catch (e) {} });
+    render();
+  }).catch(function () { custLoading = false; });
 }
 function fullSave() {
   api('save', { db: db }).then(function (r) {
@@ -1087,8 +1126,8 @@ function pushNow() {
 }
 function pullNow(then) {
   if (!auth.token) { if (then) then(); return; }
-  api('pull').then(function (res) {
-    if (res && res.ok && res.db && res.db.orders) { adoptServerDb(res.db); render(); }
+  api('pullLite').then(function (res) {
+    if (res && res.ok && res.db && res.db.orders) { adoptServerDb(res.db); if (db._custLite) loadCustomers(); render(); }
     syncNote('متزامن · ' + new Date().toLocaleTimeString('ar-EG'));
     if (then) then();
   }).catch(function (e) { syncNote('تعذر السحب: ' + e.message); if (then) then(); });
@@ -1270,8 +1309,14 @@ function parseRoute() {
 }
 
 var pendingItemOpen = '';
+var CUST_ROUTES = ['customers', 'customer', 'custprint', 'new', 'reports', 'search'];
 function render() {
   parseRoute();
+  if (auth.user && db && db._custLite && CUST_ROUTES.indexOf(route.name) >= 0) {
+    loadCustomers();
+    document.getElementById('app').innerHTML = navHTML() + '<main class="page"><div class="card"><div class="card-body empty">بيانات العملاء بتتحمّل… لحظة</div></div></main>';
+    return;
+  }
   var body = '';
   switch (route.name) {
     case 'home': body = viewHome(); break;
@@ -2266,8 +2311,8 @@ function startWorkshopTimer() {
   if (wsTimer) return;
   wsTimer = setInterval(function () {
     if (route.name !== 'workshop') { clearInterval(wsTimer); wsTimer = null; return; }
-    api('pull').then(function (r) {
-      if (r && r.ok && r.db && r.db.orders) { adoptServerDb(r.db); render(); }
+    api('pullLite').then(function (r) {
+      if (r && r.ok && r.db && r.db.orders) { adoptServerDb(r.db); if (db._custLite) loadCustomers(); render(); }
     }).catch(function () {});
   }, 60000);
 }
@@ -3919,6 +3964,7 @@ function syncDraftHeader() {
 
 /* -------------------------------- الأحداث -------------------------------- */
 function handleAct(act, el, ev) {
+  if (db && db._custLite && String(act || '').indexOf('export-') === 0) { loadCustomers(); toast('بيانات العملاء بتتحمّل — جرّب تاني بعد لحظة'); return; }
   var id = el.getAttribute('data-id');
   var sub = parseInt(el.getAttribute('data-sub'), 10);
   switch (act) {
@@ -4285,6 +4331,7 @@ function handleAct(act, el, ev) {
     }
     case 'wa-slip': {
       var ow = byId(db.orders, id); if (!ow) return;
+      if (db._custLite) { loadCustomers(); toast('لحظة بجيب رقم العميل — دوس تاني'); return; }
       window.open(waLink(ow), '_blank');
       audit(ow, 'إرسال واتساب للعميل'); save();
       break;
@@ -4394,6 +4441,7 @@ function handleAct(act, el, ev) {
       var orr = byId(db.orders, id); if (!orr) return;
       var atDeliver = orr.lines.some(function (l) { return l.done || l.plan[l.stageIdx] === 'deliver'; });
       if (!atDeliver) { toast('الطلب لسه مش جاهز — العميل مبيتبعتلهوش غير رسالة الجاهزية'); return; }
+      if (db._custLite) { loadCustomers(); toast('لحظة بجيب رقم العميل — دوس تاني'); return; }
       var cw = cust(orr.customerId);
       var rem = Math.max(0, orderTotal(orr) - num(orr.deposit));
       var msg = db.settings.shop + '\nأهلاً ' + cw.name + '، شغل طلبية رقم ' + orr.no + ' جاهز للاستلام ✅' +
@@ -4597,6 +4645,7 @@ function handleAct(act, el, ev) {
         }
         if (r.db && r.db.orders) { adoptServerDb(r.db); }
         else { pushNow(); }
+        if (db._custLite) loadCustomers();
         go('#/home'); render(); toast('أهلاً ' + r.user.name);
       }).catch(function (e) { authBusy = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
@@ -5143,6 +5192,7 @@ function boot() {
   if (auth.token) auth.user = userGet();
   if (!auth.token) {
     db = migrate(seed());
+    db._isSeed = 1;
     try { localStorage.removeItem(KEY); } catch (e) {}
     render();
     fetch(SYNC_URL).then(function (r) { return r.json(); })
@@ -5167,12 +5217,13 @@ function boot() {
   });
 }
 function pullSession(tries) {
-  api('pull').then(function (res) {
+  api('pullLite').then(function (res) {
     if (res && res.ok) {
       auth.user = res.user;
       userSet(res.user);
       if (res.db && res.db.orders) { adoptServerDb(res.db); }
       else { pushNow(); }
+      if (db._custLite) loadCustomers();
       render();
       return;
     }
@@ -5181,6 +5232,7 @@ function pullSession(tries) {
       signOutLocal();
       try { localStorage.removeItem(KEY); } catch (e) {}
       db = migrate(seed());
+      db._isSeed = 1;
       loginErr = '';
       render();
       fetch(SYNC_URL).then(function (x) { return x.json(); })
