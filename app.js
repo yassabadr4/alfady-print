@@ -771,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3060';
+var BUILD_STAMP = 'v2026-12-28-3070';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1972,10 +1972,12 @@ function stageQueue(key) {
   });
 }
 
+var stageCap = 120;
 function viewStage(key) {
   var s = STAGE[key];
   if (!s) return '<div class="card"><div class="card-body empty">مرحلة غير معروفة</div></div>';
-  var q = stageQueue(key);
+  var qAll = stageQueue(key);
+  var q = qAll.slice(0, stageCap);
   var owner = db.settings.stageOwner[key] || '';
   var cards = q.map(function (x) {
     var l = x.line, o = x.order, c = cust(o.customerId);
@@ -2013,15 +2015,20 @@ function viewStage(key) {
     '</div>';
   }).join('');
   return '<div class="page-head"><div><h1>' + esc(s.name) + '</h1>' +
-      '<div class="sub">' + q.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
+      '<div class="sub">' + qAll.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
       '<div class="grow"></div><a class="btn sm" href="#/stages">كل المراحل</a></div>' +
     (viewAs() !== 'all'
       ? '<div class="note">' + (isManager()
           ? 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس. من فوق تقدر ترجع تشوف الكل.'
           : 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس — اللي متسجل عليك.') + '</div>'
       : '') +
-    (q.length ? '<div class="qlist">' + cards + '</div>' :
-      '<div class="card"><div class="card-body empty">مفيش شغل واقف في المرحلة دي</div></div>');
+    (q.length
+      ? (qAll.length > q.length
+          ? '<div class="note">بيتعرض ' + q.length + ' من ' + qAll.length + ' سطر — الأقدم الأول.</div>' +
+            '<button class="btn wide" data-act="stage-more" data-id="' + key + '">اعرض ' + Math.min(120, qAll.length - q.length) + ' سطر كمان</button>'
+          : '') +
+        '<div class="qlist">' + cards + '</div>'
+      : '<div class="card"><div class="card-body empty">مفيش شغل واقف في المرحلة دي</div></div>');
 }
 
 /* ------------------------------ متابعة الشغل ----------------------------- */
@@ -2109,8 +2116,10 @@ function viewReports() {
   }).join('');
 
   // per customer
+  var ordersByCust = {};
+  (db.orders || []).forEach(function (o) { if (!o.customerId) return; var k = o.customerId; (ordersByCust[k] = ordersByCust[k] || []).push(o); });
   var perCust = db.customers.map(function (c) {
-    var os = db.orders.filter(function (o) { return o.customerId === c.id; });
+    var os = ordersByCust[c.id] || [];
     var tot = 0, dep = 0, openN = 0;
     os.forEach(function (o) {
       tot += orderTotal(o); dep += num(o.deposit);
@@ -4389,6 +4398,7 @@ function handleAct(act, el, ev) {
       break;
     }
     case 'line-qty': qtyModal(id); break;
+    case 'stage-more': stageCap += 120; render(); break;
     case 'qty-save': {
       var hq = findLine(id); if (!hq) return;
       var lq = hq.line, oq = hq.order;
