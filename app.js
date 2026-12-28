@@ -679,19 +679,18 @@ function openLinesQueued() { return openLinesView().filter(lineHasQueue); }
 var OPTIONAL_STAGES = { send: 1, receive: 1, pressplace: 1 };
 function lineTicked(l, key) { return (l.doneStages || []).indexOf(key) >= 0; }
 function lineStages(l) {
-  return (l.plan || []).slice().sort(function (a, b) {
-    return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99);
-  });
+  /* ترتيب المراحل = ترتيب خطة السطر زي ما اتكتبت (مش ترتيب عام) */
+  return (l.plan || []).filter(function (k) { return !!STAGE[k]; });
 }
 function lineOpenStages(l) {
   return lineStages(l).filter(function (k) { return !OPTIONAL_STAGES[k] && !lineTicked(l, k); });
 }
 /* الشغل جاهز للمرحلة دي لما كل اللي قبلها (الإلزامي) خلص */
 function stageReady(l, key) {
-  var ord = STAGE[key] ? STAGE[key].order : 99;
-  return lineStages(l).every(function (k) {
-    var o = STAGE[k] ? STAGE[k].order : 99;
-    if (k === key || o >= ord) return true;
+  var seq = lineStages(l);
+  var at = seq.indexOf(key);
+  if (at < 0) return false;
+  return seq.slice(0, at).every(function (k) {
     if (OPTIONAL_STAGES[k]) return true;
     return lineTicked(l, k);
   });
@@ -876,7 +875,7 @@ function boxByKey(k) { for (var i = 0; i < BOXES.length; i++) if (BOXES[i].key =
    '*' = كل الأدوار. الشاشات اللي مش مذكورة = المدير بس. */
 var SCREEN_ROLES = {
   home: ['*'], order: ['*'], print: ['*'], notifs: ['*'], search: ['*'], status: ['*'],
-  new: ['code'],
+  new: ['code', 'designer'],
   orders: ['code', 'deliver'],
   customers: ['deliver'], customer: ['deliver'], custprint: ['deliver'],
   waiting: ['code', 'deliver'],
@@ -885,7 +884,7 @@ var SCREEN_ROLES = {
   stage: 'STAGE',
   box: 'BOX',
   board: [], reports: [], movement: [], docs: ['print'],
-  done: [], custdel: [], daysum: [], printrep: [], machrep: [], itemrep: [],
+  done: [], custdel: ['deliver'], daysum: [], printrep: [], machrep: [], itemrep: [],
   close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
   cash: ['deliver'], paid: ['deliver'], printfollow: ['print']
 };
@@ -933,7 +932,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3610';
+var BUILD_STAMP = 'v2026-12-28-3630';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
