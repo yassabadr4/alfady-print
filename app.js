@@ -771,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3050';
+var BUILD_STAMP = 'v2026-12-28-3060';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3503,6 +3503,13 @@ function viewDoc(no) {
           '</td><th>رقم الصنف</th><td class="mono">' + esc(d.serial || '') + '</td></tr>' +
         '<tr><th>المرحلة</th><td>' + esc(stageName(d.stage)) + '</td><th>الكمية</th><td class="num">' + money(d.qty) + '</td></tr>' +
         '<tr><th>بواسطة</th><td>' + esc(d.by) + '</td><th>التاريخ</th><td>' + dmyhm(d.at) + '</td></tr>' +
+        (function () {
+          var q = line && line.qtyLog ? line.qtyLog[d.stage] : null;
+          if (!q) return '';
+          var waste = num(q.made) - num(q.good);
+          return '<tr><th>المُنتج فعليًا</th><td class="num">' + money(q.made) + '</td><th>الصالح</th><td class="num">' + money(q.good) + '</td></tr>' +
+            '<tr><th>الهالك</th><td class="num">' + money(waste) + '</td><th>السبب</th><td>' + esc(q.note || '—') + '</td></tr>';
+        })() +
         (line && line.desc ? '<tr><th>الوصف</th><td colspan="3">' + esc(line.desc) + '</td></tr>' : '') +
         (line && line.material ? '<tr><th>الخامة</th><td colspan="3">' + esc(line.material) + '</td></tr>' : '') +
       '</tbody></table>' +
