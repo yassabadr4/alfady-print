@@ -882,7 +882,7 @@ function boxByKey(k) { for (var i = 0; i < BOXES.length; i++) if (BOXES[i].key =
 var SCREEN_ROLES = {
   home: ['*'], order: ['*'], print: ['*'], notifs: ['*'], search: ['*'], status: ['*'],
   new: ['code', 'designer'],
-  orders: ['code', 'deliver'],
+  orders: ['code', 'deliver', 'designer'],
   customers: ['deliver'], customer: ['deliver'], custprint: ['deliver'],
   waiting: ['code', 'deliver'],
   workshop: ['designer', 'print', 'press', 'cut', 'cnc', 'store', 'deliver'],
@@ -938,7 +938,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3710';
+var BUILD_STAMP = 'v2026-12-28-3720';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1556,19 +1556,32 @@ function sideCrumb() {
   return '<a href="#/home">الرئيسية</a><span class="sep">/</span><b>' + esc(here) + '</b>';
 }
 function tabsForMe() {
-  var boxes = myBoxes();
-  var out;
-  if (isManager()) out = TABS.filter(function (t) { return hashAllowed(t[0]); });
-  else {
-    out = TABS.filter(function (t) { return t[2] !== 'stages' && hashAllowed(t[0]); });
-    var bx = boxes[0];
-    if (bx) out.splice(Math.min(3, out.length), 0, ['#/box/' + bx.key, bx.name, 'box']);
-    else {
-      var sk = myStageScreens()[0];
-      if (sk) out.splice(Math.min(3, out.length), 0, ['#/stage/' + sk, stageName(sk), 'stage']);
-    }
+  if (isManager()) return TABS.filter(function (t) { return hashAllowed(t[0]); });
+  /* البوتون مينيو تحت بيتولد من دور المستخدم — ترتيب صاحب الشغل */
+  var role = myRole(), out = [], seen = {};
+  function add(href, label, key) {
+    if (!hashAllowed(href)) return;
+    if (seen[key + href]) return;
+    seen[key + href] = 1;
+    out.push([href, label, key]);
   }
-  return out;
+  var bx = myBoxes()[0], sk = myStageScreens()[0];
+  var stageTab = bx ? ['#/box/' + bx.key, bx.name, 'box'] : (sk ? ['#/stage/' + sk, stageName(sk), 'stage'] : null);
+  if (role === 'code') {
+    add('#/new', 'طلبية جديدة', 'new');
+    add('#/orders', 'الطلبيات', 'orders');
+    add('#/waiting', 'انتظار عميل', 'waiting');
+  } else if (role === 'designer') {
+    add('#/new', 'طلبية جديدة', 'new');
+    add('#/orders', 'الطلبيات', 'orders');
+    if (stageTab) add(stageTab[0], stageTab[1], stageTab[2]);
+  } else {
+    if (stageTab) add(stageTab[0], stageTab[1], stageTab[2]);
+    add('#/orders', 'الطلبيات', 'orders');
+    if (role === 'deliver') add('#/waiting', 'انتظار عميل', 'waiting');
+  }
+  if (!out.length) add('#/home', 'الرئيسية', 'home');
+  return out.slice(0, 4);
 }
 function dataTabsHTML() {
   if (!isManager()) return '';   // شريط البيانات (الأصناف/أنواع الشغل/الفريق/الإعدادات/تصدير) للمدير بس
