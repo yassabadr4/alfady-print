@@ -938,7 +938,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3720';
+var BUILD_STAMP = 'v2026-12-28-3730';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4122,7 +4122,8 @@ function recordModal(lineId) {
   if (l.done) { toast('السطر ده خلص خلاص'); return; }
   var st = currentStage(l);
   var nextTxt = nextStageOf(l) ? stageName(nextStageOf(l)) : 'إغلاق السطر';
-  var owner = db.settings.stageOwner[st] || (viewAs() !== 'all' ? viewAs() : userName());
+  /* الافتراضي: اللي داخل هو اللي بيسجّل — ويتغير من القايمة */
+  var owner = userName() || db.settings.stageOwner[st] || '';
   var body = '' +
     '<div class="hint" style="margin-bottom:10px">' + esc(cust(o.customerId).name) + ' · طلبية ' + o.no + ' · ' + esc(l.itemName) + '</div>' +
     planChips(l) +
