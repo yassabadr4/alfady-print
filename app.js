@@ -932,7 +932,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3640';
+var BUILD_STAMP = 'v2026-12-28-3650';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -5572,9 +5572,9 @@ function handleAct(act, el, ev) {
       var tn = val('ntm-name').trim(), tu = val('ntm-user').trim(), tp = val('ntm-pass');
       if (!tn || !tu || tp.length < 6) { var te = document.getElementById('team-err'); if (te) te.textContent = 'الاسم واسم المستخدم وكلمة سر ٦ حروف'; return; }
       var roles = [];
-      [['designer', 'ntm-r-designer'], ['code', 'ntm-r-code'], ['print', 'ntm-r-print'], ['deliver', 'ntm-r-deliver'], ['manager', 'ntm-r-manager']].forEach(function (x) {
-        var cb = document.getElementById(x[1]);
-        if (cb && cb.checked) roles.push(x[0]);
+      ['designer', 'code', 'print', 'press', 'cut', 'cnc', 'store', 'deliver', 'manager'].forEach(function (rk) {
+        var cb = document.querySelector('#ntm-roles input[data-role="' + rk + '"]') || document.getElementById('ntm-r-' + rk);
+        if (cb && cb.checked) roles.push(rk);
       });
       if (!roles.length) { var te0 = document.getElementById('team-err'); if (te0) te0.textContent = 'اختار دور واحد على الأقل'; return; }
       api('users.create', { name: tn, username: tu, password: tp, role: roles[0], roles: roles }).then(function (r) {
