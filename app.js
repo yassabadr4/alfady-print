@@ -938,7 +938,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3740';
+var BUILD_STAMP = 'v2026-12-29-3750';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -5651,7 +5651,7 @@ function handleAct(act, el, ev) {
       if (!tm) { tm = { id: id, name: nm, role: pk[0] }; db.team.push(tm); }
       tm.name = nm; tm.roles = pk; tm.role = (pk.indexOf('manager') >= 0 ? 'manager' : pk[0]); tm.phone = ph;
       save();
-      api('users.update', { userId: id, name: nm, username: un, disabled: dis }).then(function (r) {
+      api('users.update', { userId: id, name: nm, username: un, disabled: dis, roles: pk }).then(function (r) {
         if (!r || !r.ok) { toast((r && r.error) || 'مش عارف أحفظ على السيرفر'); return; }
         acctList = null; closeModal(); render(); toast('اتحفظ');
       }).catch(function () { toast('تعذر الحفظ على السيرفر — جرّب تاني'); });
@@ -5680,6 +5680,9 @@ function handleAct(act, el, ev) {
       tm2.roles = picked;
       tm2.role = (picked.indexOf('manager') >= 0 ? 'manager' : picked[0]);
       save(); closeModal(); acctList = null; render(); toast('اتحفظت الأدوار');
+      api('users.update', { userId: id, roles: picked }).then(function (r) {
+        if (!r || !r.ok) { toast('الأدوار اتحفظت في المتجر بس — السيرفر رفض: ' + ((r && r.error) || 'مش عارف')); }
+      }).catch(function () { toast('الأدوار اتحفظت في المتجر بس — السيرفر مش رادّ'); });
       break;
     }
     case 'team-phones-save': {
