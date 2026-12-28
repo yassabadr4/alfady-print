@@ -613,11 +613,27 @@ function orderFinished(o) {
   if (!o || !o.lines || !o.lines.length) return false;
   return !!(o.lines && o.lines.length && o.lines.every(function (l) { return l.done; }));
 }
-function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = lineOpenStages(l); return o.length ? o[0] : null; }
+/* المرايا: السطر بيقف في كل طابور ظاهر فيه في الميزان في نفس الوقت.
+   l.pending = مراحل الميزان اللي السطر لسه فيها. لو مش موجود (بيانات قديمة) بنستنتجها من المتعلم. */
+function linePending(l) {
+  if (l.pending && l.pending.length !== undefined) {
+    /* عضوية الميزان زي ما هي — حتى لو المرحلة مش في خطة الصنف عندنا */
+    return l.pending.slice().sort(function (a, b) {
+      return (STAGE[a] ? STAGE[a].order : 99) - (STAGE[b] ? STAGE[b].order : 99);
+    });
+  }
+  var o = lineOpenStages(l);
+  return o.length ? [o[0]] : [];
+}
+function linePendingAll(l) { return linePending(l).length > 0; }
+function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = linePending(l); return o.length ? o[0] : null; }
 function nextStageOf(l) { var o = lineOpenStages(l); return o.length > 1 ? o[1] : null; }
 function tickStage(l, key) {
   if (!l.doneStages) l.doneStages = [];
   if (l.doneStages.indexOf(key) < 0) l.doneStages.push(key);
+  /* الشغل الحقيقي بيشيل المرحلة من طابور الميزان */
+  if (l.pending && l.pending.indexOf(key) >= 0) l.pending = l.pending.filter(function (k) { return k !== key; });
+  if (l.pending && !l.pending.length) l.done = true;
   syncStageIdx(l);
 }
 function stageLabel(l) {
@@ -627,7 +643,9 @@ function stageLabel(l) {
 function stageCounts() {
   var c = {};
   STAGES.forEach(function (s) { c[s.key] = 0; });
-  openLinesView().forEach(function (x) { var k = currentStage(x.line); if (k) c[k] = (c[k] || 0) + 1; });
+  openLinesView().forEach(function (x) {
+    linePending(x.line).forEach(function (k) { if (c[k] === undefined) c[k] = 0; c[k] += 1; });
+  });
   return c;
 }
 function nextOrderNo() { var n = num(db.settings.nextOrder) || 1001; db.settings.nextOrder = n + 1; return n; }
@@ -689,7 +707,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2970';
+var BUILD_STAMP = 'v2026-12-28-2990';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1830,10 +1848,8 @@ function stageQueue(key) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
     if ((l.plan || []).indexOf(key) < 0) return false;
-    if (lineTicked(l, key)) return false;
     if (!matchesView(l)) return false;
-    if (OPTIONAL_STAGES[key]) return stageReady(l, key);
-    return currentStage(l) === key;
+    return linePending(l).indexOf(key) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
