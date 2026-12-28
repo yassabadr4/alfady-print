@@ -929,7 +929,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3520';
+var BUILD_STAMP = 'v2026-12-28-3550';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3179,6 +3179,7 @@ function viewCustomer(id) {
     (st.orders.length > 120 ? '<div class="hint">بيتعرض 120 من ' + st.orders.length + ' — الكشف المطبوع فيه الكل.</div>' : '');
 }
 function viewCustPrint(id) {
+  if (!id) return '<div class="card"><div class="card-body empty">اختار عميل من قايمة العملاء الأول. <a href="#/customers">العملاء</a></div></div>';
   var st = customerStatement(id);
   if (!st) return '<div class="card"><div class="card-body empty">العميل مش موجود</div></div>';
   var c = st.c;

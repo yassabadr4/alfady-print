@@ -895,3 +895,7 @@ body{font-size:15.5px}
 
 .k-done .kpi-ic{background:#e9f7ef;color:#1f9d55}
 .k-late .kpi-ic{background:#fdeceb;color:#c0392b}
+
+/* جداول عريضة: سكرول جوه الكارت بدل ما الصفحة تتزحلق */
+.tbl-wrap,.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+table.tbl{min-width:100%}
