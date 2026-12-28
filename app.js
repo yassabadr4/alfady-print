@@ -25,6 +25,17 @@ var STAGES = [
 ];
 var EMPTY_PLAN_ITEMS = { '10': ['deliver'], '11': ['deliver'], '12': ['deliver'], '13': ['deliver'], '14': ['deliver'], '15': ['deliver'] };
 var ITEM_PLANS = {'1': ['design', 'film', 'print', 'cover', 'deliver'], '2': ['design', 'film', 'print', 'cover', 'deliver'], '3': ['design', 'film', 'cover', 'deliver'], '4': ['design', 'film', 'print', 'cover', 'deliver'], '5': ['design', 'print', 'deliver'], '6': ['design', 'print', 'deliver'], '8': ['design', 'print', 'deliver'], '9': ['mold', 'deliver'], '10': [], '11': [], '12': [], '13': [], '14': [], '15': [], '16': ['press', 'deliver'], '17': ['press', 'deliver'], '74': ['design', 'print', 'deliver'], '75': ['design', 'film', 'print', 'cover', 'deliver'], '76': ['design', 'print', 'deliver'], '77': ['design', 'print', 'deliver'], '78': ['design', 'film', 'cover', 'deliver'], '79': ['print', 'deliver'], '81': ['design', 'cut', 'deliver'], '82': ['design', 'print', 'deliver'], '83': ['design', 'press', 'deliver'], '84': ['design', 'cut', 'deliver'], '85': ['design', 'cut', 'deliver'], '87': ['design', 'cut', 'deliver'], '88': ['design', 'cut', 'deliver'], '89': ['design', 'print', 'cut', 'deliver'], '90': ['design', 'cut', 'deliver'], '91': ['design', 'cut', 'deliver'], '93': ['design', 'print', 'cut', 'deliver']};
+var PRESS_PLACES = [
+  { key: 'sahel',   name: 'الساحل' },
+  { key: 'qalioub', name: 'قليوب' },
+  { key: 'kafrag',  name: 'كفراج' }
+];
+function pressPlaceName(k) { for (var i = 0; i < PRESS_PLACES.length; i++) if (PRESS_PLACES[i].key === k) return PRESS_PLACES[i].name; return ''; }
+function pressPlaceOptions(cur) {
+  return '<option value="">بدون تحديد</option>' + PRESS_PLACES.map(function (p) {
+    return '<option value="' + p.key + '"' + (cur === p.key ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+  }).join('');
+}
 var STAGE = {};
 STAGES.forEach(function (s, i) { STAGE[s.key] = s; STAGE[s.key].order = i; });
 
@@ -771,7 +782,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3100';
+var BUILD_STAMP = 'v2026-12-28-3110';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1699,6 +1710,7 @@ function lineFormHTML() {
         '<label class="fld"><span>كود قديم</span><input id="q-oldcode" dir="ltr" placeholder="الكود القديم للصنف"></label>' +
         '<label class="fld"><span>سبلمشن</span><input id="q-sub" placeholder="مقاس/ملاحظة السبلمشن"></label>' +
         '<label class="fld"><span>عرض التوب</span><input id="q-top" dir="ltr" placeholder="مثال: 1.60"></label>' +
+        '<label class="fld"><span>مكان الكبس</span><select id="q-pressplace">' + pressPlaceOptions('') + '</select></label>' +
         '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
         '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
         '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
@@ -1973,10 +1985,14 @@ function stageQueue(key) {
 }
 
 var stageCap = 120;
+var pressFilter = 'all';
 function viewStage(key) {
   var s = STAGE[key];
   if (!s) return '<div class="card"><div class="card-body empty">مرحلة غير معروفة</div></div>';
   var qAll = stageQueue(key);
+  if (key === 'press' && pressFilter !== 'all') {
+    qAll = qAll.filter(function (x) { return (x.line.pressPlace || '') === pressFilter; });
+  }
   var q = qAll.slice(0, stageCap);
   var owner = db.settings.stageOwner[key] || '';
   var cards = q.map(function (x) {
@@ -1999,6 +2015,7 @@ function viewStage(key) {
       (l.image ? '<img class="qthumb" src="' + l.image + '" alt="">' : '') +
       '<div class="qmeta">' +
         '<span>المصمم: ' + esc(l.designer || '—') + '</span>' +
+        (l.pressPlace ? '<span>مكان الكبس: ' + esc(pressPlaceName(l.pressPlace)) + '</span>' : '') +
         (l.material ? '<span>الخامة: ' + esc(l.material) + '</span>' : '') +
         (l.rawQty ? '<span>خام: ' + esc(l.rawQty) + '</span>' : '') +
         (l.note ? '<span class="qnote">' + esc(l.note) + '</span>' : '') +
@@ -2017,6 +2034,14 @@ function viewStage(key) {
   return '<div class="page-head"><div><h1>' + esc(s.name) + '</h1>' +
       '<div class="sub">' + qAll.length + ' سطر مستني' + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
       '<div class="grow"></div><a class="btn sm" href="#/stages">كل المراحل</a></div>' +
+    (key === 'press'
+      ? '<div class="pchips">' +
+          '<button class="pchip' + (pressFilter === 'all' ? ' on' : '') + '" data-act="press-filter" data-id="all">كل الأماكن</button>' +
+          PRESS_PLACES.map(function (p) {
+            return '<button class="pchip' + (pressFilter === p.key ? ' on' : '') + '" data-act="press-filter" data-id="' + p.key + '">' + esc(p.name) + '</button>';
+          }).join('') +
+        '</div>'
+      : '') +
     (viewAs() !== 'all'
       ? '<div class="note">' + (isManager()
           ? 'بتشوف شغل <b>' + esc(viewAs()) + '</b> بس. من فوق تقدر ترجع تشوف الكل.'
@@ -4007,7 +4032,7 @@ function readLineForm() {
       desc: val('q-desc'), material: val('q-material'), rawQty: val('q-raw'),
       oldCode: val('q-oldcode'), sub: val('q-sub'), topWidth: val('q-top'),
       qty: qty, price: price,
-      designer: val('q-designer') || userName(), note: val('q-note'),
+      designer: val('q-designer') || userName(), note: val('q-note'), pressPlace: val('q-pressplace') || '',
       jobTypeId: it.jobTypeId || '', plan: plan, stageIdx: 0, done: false, history: [],
       stageQty: stageQty
     }
@@ -4281,6 +4306,7 @@ function handleAct(act, el, ev) {
           '<label class="fld"><span>الكمية</span><input id="ed-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(le.qty) + '"></label>' +
           '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>' +
           '<label class="fld wide"><span>المصمم</span><select id="ed-designer">' + designerOptions(le.designer) + '</select></label>' +
+          '<label class="fld"><span>مكان الكبس</span><select id="ed-pressplace">' + pressPlaceOptions(le.pressPlace || '') + '</select></label>' +
           '<label class="fld wide"><span>ملاحظات</span><input id="ed-note" value="' + esc(le.note || '') + '"></label>' +
           '<label class="fld"><span>كود قديم</span><input id="ed-oldcode" dir="ltr" value="' + esc(le.oldCode || '') + '"></label>' +
           '<label class="fld"><span>سبلمشن</span><input id="ed-sub" value="' + esc(le.sub || '') + '"></label>' +
@@ -4315,6 +4341,7 @@ function handleAct(act, el, ev) {
       ls.price = pr === '' ? null : num(pr);
       ls.designer = val('ed-designer') || ls.designer;
       ls.note = val('ed-note');
+      ls.pressPlace = val('ed-pressplace') || '';
       ls.oldCode = val('ed-oldcode'); ls.sub = val('ed-sub'); ls.topWidth = val('ed-top');
       var sq = {};
       [].forEach.call(document.querySelectorAll('[data-stage-qty]'), function (inp) {
@@ -4444,6 +4471,7 @@ function handleAct(act, el, ev) {
     }
     case 'line-qty': qtyModal(id); break;
     case 'stage-more': stageCap += 120; render(); break;
+    case 'press-filter': pressFilter = id || 'all'; stageCap = 120; render(); break;
     case 'qty-save': {
       var hq = findLine(id); if (!hq) return;
       var lq = hq.line, oq = hq.order;
