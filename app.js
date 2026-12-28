@@ -43,6 +43,13 @@ var PLAN_ORDER = ['design', 'receive', 'film', 'print', 'press', 'cut', 'cover',
 function planStages() {
   return PLAN_ORDER.map(function (k) { return STAGE[k]; }).filter(Boolean);
 }
+/* المراحل الظاهرة في أي قايمة/فلتر/تصدير: الـ8 بتاعة الخطة + أي مرحلة قديمة لسه عليها شغل */
+function activeStages() {
+  var out = planStages().slice();
+  var c = stageCounts();
+  STAGES.forEach(function (s) { if (out.indexOf(s) < 0 && (c[s.key] || 0) > 0) out.push(s); });
+  return out;
+}
 
 /* ---------------------------- الأقسام ----------------------------------- */
 var DEPARTMENTS = [
@@ -885,7 +892,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3220';
+var BUILD_STAMP = 'v2026-12-28-3240';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1580,7 +1587,7 @@ function viewHome() {
       '<span class="srow-n">' + n + '</span>' +
       '<span class="srow-go"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
   }).join('');
-  var stageRows = STAGES.map(function (s) {
+  var stageRows = activeStages().map(function (s) {
     var n = counts[s.key] || 0;
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
       '<span class="srow-name">' + esc(s.name) + '</span>' +
@@ -1844,7 +1851,7 @@ function lineFormHTML() {
         '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
       '</div>' +
       '<details class="fold sqfold"><summary>كمية كل مرحلة (اختياري)</summary>' +
-        '<div class="stage-qty" style="padding:8px 2px 2px">' + STAGES.map(function (st) {
+        '<div class="stage-qty" style="padding:8px 2px 2px">' + planStages().map(function (st) {
           return '<label class="sq-row"><span>' + esc(st.name) + '</span>' +
             '<input class="num-in" type="number" step="any" min="0" inputmode="decimal" data-entry-stage-qty="' + st.key + '" placeholder="الكل"></label>';
         }).join('') + '</div>' +
@@ -2074,7 +2081,7 @@ function viewOrder(id) {
               o.lines.map(function (l) { return '<option value="' + l.id + '">' + esc(l.itemName || '—') + ' — ' + money(l.qty) + '</option>'; }).join('') +
             '</select></label>' +
             '<label class="fld wide"><span>المرحلة</span><select id="as-stage">' +
-              STAGES.map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + '</option>'; }).join('') +
+              activeStages().map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + '</option>'; }).join('') +
             '</select></label>' +
             '<button class="btn wide" data-act="order-add-stage" data-id="' + o.id + '">أضف المرحلة للسطر</button>' +
           '</div></div></div></div>' +
@@ -2088,7 +2095,7 @@ function viewOrder(id) {
 /* -------------------------------- المراحل -------------------------------- */
 function viewStages() {
   var counts = stageCounts();
-  var rows = STAGES.map(function (s) {
+  var rows = activeStages().map(function (s) {
     var n = counts[s.key] || 0;
     var owner = db.settings.stageOwner[s.key] || '';
     return '<a class="srow' + (n ? '' : ' idle') + '" href="#/stage/' + s.key + '">' +
@@ -2228,7 +2235,7 @@ function viewBoard() {
       '<div class="grow"></div><button class="btn sm" data-act="export-board">تصدير Excel</button></div>' +
     '<div class="filters">' +
       '<select data-act="board-stage" class="sel"><option value="all">كل المراحل</option>' +
-        STAGES.map(function (s) { return '<option value="' + s.key + '"' + (boardFilter.stage === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
+        activeStages().map(function (s) { return '<option value="' + s.key + '"' + (boardFilter.stage === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
       '<select data-act="board-designer" class="sel"><option value="all">كل المصممين</option>' +
         designers().map(function (u) { return '<option value="' + esc(u.name) + '"' + (boardFilter.designer === u.name ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
       '<input id="board-q" class="grow" placeholder="دور" value="' + esc(boardFilter.q) + '" data-act="board-search">' +
@@ -2305,7 +2312,7 @@ function viewReports() {
   }).join('');
 
   // per stage throughput
-  var perStage = STAGES.map(function (s) {
+  var perStage = activeStages().map(function (s) {
     var passed = 0, waited = 0, waitingNow = 0;
     orderLines().forEach(function (x) {
       (x.line.history || []).forEach(function (h) { if (h.stage === s.key) passed++; });
@@ -2611,7 +2618,7 @@ function viewMovement() {
   db.departments.forEach(function (dp) { depts.push('<option value="' + esc(dp.code) + '"' + (moveFilter.dept === String(dp.code) ? ' selected' : '') + '>' + esc(dp.name) + '</option>'); });
   var items = db.items.map(function (it) { return '<option value="' + esc(it.code) + '"' + (moveFilter.item === String(it.code) ? ' selected' : '') + '>' + esc(it.name) + '</option>'; }).join('');
   var head = '<tr><th>الطلبية</th><th>تاريخ الدخول</th><th>الاسم</th><th>المصمم</th><th>الكمية</th><th>الصنف</th><th>رقم الصنف</th>' +
-    STAGES.map(function (st) { return '<th class="tickcol">' + esc(st.name) + '</th>'; }).join('') + '</tr>';
+    activeStages().map(function (st) { return '<th class="tickcol">' + esc(st.name) + '</th>'; }).join('') + '</tr>';
   var body = pageRows.map(function (x) {
     var l = x.line, o = x.order, c = cust(o.customerId);
     var when = o.createdAt ? dmyhm(o.createdAt) : (o.date ? dmy(o.date) : '');
@@ -2623,7 +2630,7 @@ function viewMovement() {
       '<td class="num">' + money(l.qty) + '</td>' +
       '<td>' + esc(l.itemName) + '</td>' +
       '<td class="num mono">' + esc(l.serial || '') + '</td>' +
-      STAGES.map(function (st) {
+      activeStages().map(function (st) {
         var inPlan = (l.plan || []).indexOf(st.key) >= 0;
         if (!inPlan) return '<td class="tickcol na"></td>';
         return '<td class="tickcol">' + (lineTicked(l, st.key) ? '<span class="tk">✓</span>' : '<span class="tk empty"></span>') + '</td>';
@@ -2749,7 +2756,7 @@ function viewBox(key) {
 }
 function viewWorkshop() {
   if (!wsStage) wsStage = myRole() === 'print' ? 'print' : 'print';
-  var chips = STAGES.map(function (st) {
+  var chips = activeStages().map(function (st) {
     return '<button class="chip ' + (wsStage === st.key ? 'on' : '') + '" data-act="ws-stage" data-id="' + st.key + '">' + esc(st.name) + '</button>';
   }).join('');
   var q = workshopQueue(wsStage);
@@ -3448,7 +3455,7 @@ function viewTypes() {
       '<button class="btn sm danger" data-act="type-del" data-id="' + j.id + '">حذف</button></div>' +
       '<div class="card-body"><div class="pstages">' + plan + '</div>' +
       '<div class="flex" style="margin-top:10px"><select id="add-' + j.id + '" class="sel"><option value="">+ مرحلة</option>' +
-        STAGES.map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + '</option>'; }).join('') + '</select>' +
+        activeStages().map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + '</option>'; }).join('') + '</select>' +
         '<button class="btn sm" data-act="type-add" data-id="' + j.id + '">زوّد</button></div></div></div>';
   }).join('');
   return dataTabsHTML() +
@@ -3459,7 +3466,7 @@ function viewTypes() {
     '<div class="card"><div class="card-body">' +
       '<div class="entry-grid"><label class="fld"><span>الاسم</span><input id="nt-name" placeholder="مثال: كبس حراري"></label>' +
       '<label class="fld wide"><span>المراحل بالترتيب (فاصلة بينهم)</span><input id="nt-stages" placeholder="تصميم, طباعه, كبس, تسليم"></label></div>' +
-      '<div class="hint" style="margin-top:6px">المراحل المتاحة: ' + STAGES.map(function (s) { return esc(s.name); }).join(' · ') + '</div>' +
+      '<div class="hint" style="margin-top:6px">المراحل المتاحة: ' + activeStages().map(function (s) { return esc(s.name); }).join(' · ') + '</div>' +
       '<div class="entry-foot"><button class="btn primary" data-act="type-new">إضافة</button><span class="err" id="nt-err"></span></div>' +
     '</div></div>';
 }
@@ -3561,7 +3568,7 @@ function viewTeam() {
 }
 
 function viewSettings() {
-  var stageRows = STAGES.map(function (s) {
+  var stageRows = activeStages().map(function (s) {
     var owner = db.settings.stageOwner[s.key] || '';
     return '<div class="srow"><span class="srow-name">' + esc(s.name) + '</span>' +
       '<input class="num-in" type="number" min="1" value="' + stuckHours(s.key) + '" data-act="stuck-hours" data-id="' + s.key + '" title="حد التأخير بالساعات">' +
@@ -3890,7 +3897,7 @@ function planModal(lineId) {
       '<button class="mini danger" data-act="plan-rm" data-id="' + l.id + '" data-sub="' + i + '">×</button></div>';
   }).join('');
   var addSel = '<select id="plan-add" class="sel"><option value="">+ مرحلة</option>' +
-    STAGES.filter(function (s) { return l.plan.indexOf(s.key) < 0; })
+    planStages().filter(function (s) { return l.plan.indexOf(s.key) < 0; })
       .map(function (s) { return '<option value="' + s.key + '">' + esc(s.name) + '</option>'; }).join('') + '</select>' +
     '<button class="btn sm" data-act="plan-add" data-id="' + l.id + '">زوّد</button>';
   openModal('خطة السطر', '<div class="stage-settings">' + rows + '</div><div class="flex" style="margin-top:10px">' + addSel + '</div>' +
@@ -4247,7 +4254,7 @@ function handleAct(act, el, ev) {
       dr.push([], ['حركة المراحل', 'عدد']);
       var sd = {};
       orderLines().forEach(function (x) { (x.line.history || []).forEach(function (h) { if (h && h.at && isoLocal(h.at) === d0) sd[h.stage] = (sd[h.stage] || 0) + 1; }); });
-      STAGES.forEach(function (st) { if (sd[st.key]) dr.push([st.name, sd[st.key]]); });
+      activeStages().forEach(function (st) { if (sd[st.key]) dr.push([st.name, sd[st.key]]); });
       dr.push([], ['تحصيل', takingsOn(d0)]);
       exportCSV('ملخص-العمليات', dr); break;
     }
@@ -4455,12 +4462,12 @@ function handleAct(act, el, ev) {
     case 'move-clear': moveFilter = { from: '', to: '', dept: 'all', item: 'all', page: 0 }; render(); break;
     case 'move-print': window.print(); break;
     case 'move-export': {
-      var hdr = ['رقم الطلبية', 'تاريخ الدخول', 'الاسم', 'المصمم', 'الكمية', 'الصنف', 'رقم الصنف'].concat(STAGES.map(function (st) { return st.name; }));
+      var hdr = ['رقم الطلبية', 'تاريخ الدخول', 'الاسم', 'المصمم', 'الكمية', 'الصنف', 'رقم الصنف'].concat(activeStages().map(function (st) { return st.name; }));
       var out = [hdr];
       movementRows().forEach(function (x) {
         var l = x.line, o = x.order, c = cust(o.customerId);
         out.push([o.no, o.createdAt ? dmyhm(o.createdAt) : dmy(o.date), c.name, l.designer || '', l.qty, l.itemName, l.serial || ''].concat(
-          STAGES.map(function (st) { return (l.plan || []).indexOf(st.key) < 0 ? '' : (lineTicked(l, st.key) ? '✓' : ''); })));
+          activeStages().map(function (st) { return (l.plan || []).indexOf(st.key) < 0 ? '' : (lineTicked(l, st.key) ? '✓' : ''); })));
       });
       exportCSV('حركة-الطلبيات', out); break;
     }
@@ -5432,7 +5439,7 @@ function handleAct(act, el, ev) {
     }
     case 'export-stages': {
       var rows6 = [['المرحلة', 'حركات عدت', 'واقف دلوقتي', 'متوسط انتظار (ساعة)', 'حد التأخير (ساعة)']];
-      STAGES.forEach(function (s) {
+      planStages().forEach(function (s) {
         var passed = 0, waiting = 0, sum = 0;
         orderLines().forEach(function (x) {
           (x.line.history || []).forEach(function (h) { if (h.stage === s.key) passed++; });
@@ -5800,7 +5807,7 @@ function lineStageDone(x, key) {
 }
 function doneRows() {
   var out = [];
-  var keys = doneF.stage === 'all' ? STAGES.map(function (st) { return st.key; }) : [doneF.stage];
+  var keys = doneF.stage === 'all' ? activeStages().map(function (st) { return st.key; }) : [doneF.stage];
   orderLines().forEach(function (x) {
     keys.forEach(function (k) {
       var d = lineStageDone(x, k);
@@ -5837,7 +5844,7 @@ function viewDone() {
   });
   var chips = '<div class="pchips">' +
     '<button class="pchip' + (doneF.stage === 'all' ? ' on' : '') + '" data-act="done-stage" data-id="all">كل المراحل</button>' +
-    STAGES.map(function (s) {
+    activeStages().map(function (s) {
       return '<button class="pchip' + (doneF.stage === s.key ? ' on' : '') + '" data-act="done-stage" data-id="' + s.key + '">' +
         esc(s.name) + (stageSet[s.key] ? ' ' + stageSet[s.key] : '') + '</button>';
     }).join('') + '</div>';
@@ -5971,7 +5978,7 @@ function viewDaySum() {
     return '<tr><td><a class="olink" href="#/order/' + o.id + '">' + o.no + '</a></td><td>' + esc(c.name) + '</td>' +
       '<td class="num">' + money(tot) + '</td><td class="num">' + money(dep) + '</td><td class="num">' + money(Math.max(0, tot - dep)) + '</td></tr>';
   }).join('');
-  var stageRows = STAGES.filter(function (s) { return stageDone[s.key]; }).map(function (s) {
+  var stageRows = activeStages().filter(function (s) { return stageDone[s.key]; }).map(function (s) {
     return '<div class="srow"><span class="srow-name">' + esc(s.name) + '</span><b>' + stageDone[s.key] + '</b></div>';
   }).join('');
   var payRows = pays.map(function (x) {
@@ -6002,7 +6009,7 @@ function viewDaySum() {
 
 /* -------------------- متابعة أوردرات الطباعة والمكن -------------------- */
 var poF = { from: '', to: '', dept: 'all', state: 'all' };
-var MACHINE_STAGES = ['film', 'offset', 'print', 'cnc', 'mold'];
+var MACHINE_STAGES = ['film', 'print'];
 function poInit() { if (!poF.from) { poF.from = agoISO(60); poF.to = todayISO(); } }
 function printRows() {
   var out = [];
