@@ -771,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3040';
+var BUILD_STAMP = 'v2026-12-28-3050';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2004,6 +2004,7 @@ function viewStage(key) {
       planChips(l) +
       '<div class="qacts">' +
         '<button class="btn primary" data-act="line-record" data-id="' + l.id + '">خلصت ← ' + esc(nextTxt) + '</button>' +
+        '<button class="btn" data-act="line-qty" data-id="' + l.id + '">الكمية</button>' +
         '<button class="btn' + (reprintCount(l) ? ' danger' : '') + '" data-act="reprint" data-id="' + l.id + '">إعادة طباعة' + (reprintCount(l) ? ' (' + reprintCount(l) + ')' : '') + '</button>' +
         '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>' +
         (l.stageIdx > 0 ? '<button class="btn" data-act="line-back" data-id="' + l.id + '">رجّع</button>' : '') +
@@ -2154,6 +2155,24 @@ function viewReports() {
       '<span class="orow-side"><span class="badge gray">طابور</span></span></a>';
   }).join('');
 
+  // الهالك — المُنتج مقابل الصالح
+  var wBy = {};
+  orderLines().forEach(function (x) {
+    var ql = x.line.qtyLog || {};
+    Object.keys(ql).forEach(function (k) {
+      var r = ql[k]; if (!r) return;
+      var b = wBy[k] || (wBy[k] = { req: 0, made: 0, good: 0, n: 0 });
+      b.req += num(x.line.qty); b.made += num(r.made); b.good += num(r.good); b.n += 1;
+    });
+  });
+  var wasteHTML = STAGES.filter(function (s) { return wBy[s.key]; }).map(function (s) {
+    var b = wBy[s.key], waste = b.made - b.good;
+    return '<a class="orow" href="#/stage/' + s.key + '">' +
+      '<span class="orow-no">' + b.n + '</span>' +
+      '<span class="orow-main"><b>' + esc(s.name) + '</b><i>مطلوب ' + money(b.req) + ' · منتج ' + money(b.made) + ' · صالح ' + money(b.good) + '</i></span>' +
+      '<span class="orow-side"><span class="badge ' + (waste > 0 ? 'red' : 'gray') + '">هالك ' + money(waste) + '</span></span></a>';
+  }).join('');
+
   var today = todayISO();
   var todayOrders = db.orders.filter(function (o) { return o.date === today; });
   var takings = takingsOn(today);
@@ -2178,6 +2197,8 @@ function viewReports() {
       '<div><b>' + todayOrders.length + '</b><span>عدد الطلبيات</span></div>' +
       '<div><b>' + stuck.length + '</b><span>سطر متأخر</span></div>' +
     '</div>' +
+    '<div class="sec"><h2>الهالك — المُنتج والصالح</h2><span class="sec-sub">من تسجيل الكميات في المراحل</span></div>' +
+    '<div class="card"><div class="card-body">' + (wasteHTML || '<div class="empty">لسه مفيش كميات مسجلة — سجّلها من شاشة المرحلة بزر «الكمية»</div>') + '</div></div>' +
     ((!db.settings.lastBackup || (Date.now() - db.settings.lastBackup) > 7 * 864e5)
       ? '<div class="note">عدّى أسبوع من غير نسخة احتياطية. <a href="#/settings">خد نسخة من الإعدادات</a></div>'
       : '') +
@@ -3683,6 +3704,21 @@ function planModal(lineId) {
     '<button class="btn primary" data-act="modal-close">تم</button>');
 }
 
+function qtyModal(lineId) {
+  var hit = findLine(lineId); if (!hit) return;
+  var l = hit.line, o = hit.order;
+  var st = currentStage(l) || (l.plan && l.plan[l.stageIdx]) || '';
+  var rec = (l.qtyLog || {})[st] || {};
+  openModal('الكمية الفعلية — ' + (STAGE[st] ? STAGE[st].name : ''),
+    '<div class="note">المطلوب: <b>' + money(l.qty) + '</b> · الصنف: ' + esc(l.itemName || '') + ' · طلبية ' + o.no + '</div>' +
+    '<div class="entry-grid">' +
+      '<label class="fld"><span>المُنتج فعليًا</span><input id="qa-made" type="number" step="any" min="0" inputmode="decimal" value="' + (rec.made != null ? rec.made : num(l.qty)) + '"></label>' +
+      '<label class="fld"><span>الصالح</span><input id="qa-good" type="number" step="any" min="0" inputmode="decimal" value="' + (rec.good != null ? rec.good : num(l.qty)) + '"></label>' +
+      '<label class="fld wide"><span>سبب الهالك</span><input id="qa-note" value="' + esc(rec.note || '') + '" placeholder="مثال: عيب بودرة / فوم"></label>' +
+    '</div>',
+    '<button class="btn primary" data-act="qty-save" data-id="' + l.id + '">حفظ الكمية</button>');
+}
+
 function paymentsModal(id) {
   var od = byId(db.orders, id); if (!od) return;
       var paid = num(od.deposit), tot = orderTotal(od);
@@ -4343,6 +4379,19 @@ function handleAct(act, el, ev) {
       var v = num(val('dep-val'));
       audit(os2, 'العربون: ' + money(num(os2.deposit)) + ' ← ' + money(v));
       os2.deposit = v; save(); closeModal(); render(); toast('اتحفظ العربون');
+      break;
+    }
+    case 'line-qty': qtyModal(id); break;
+    case 'qty-save': {
+      var hq = findLine(id); if (!hq) return;
+      var lq = hq.line, oq = hq.order;
+      var stq = currentStage(lq) || (lq.plan && lq.plan[lq.stageIdx]) || '';
+      var made = num(val('qa-made')), good = num(val('qa-good'));
+      if (good > made) { toast('الصالح أكبر من المُنتج — راجع الأرقام'); return; }
+      lq.qtyLog = lq.qtyLog || {};
+      lq.qtyLog[stq] = { made: made, good: good, note: val('qa-note').trim(), at: Date.now(), by: userName() };
+      audit(oq, 'كمية ' + stageName(stq) + ': مطلوب ' + money(lq.qty) + ' · منتج ' + money(made) + ' · صالح ' + money(good) + (made > good ? ' · هالك ' + money(made - good) : ''));
+      save(); closeModal(); render(); toast('اتسجلت الكمية');
       break;
     }
     case 'order-add-stage': {
