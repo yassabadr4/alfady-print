@@ -118,6 +118,7 @@ var KEY = 'alfady.v3';
 // to turn it back on, put the Apps Script /exec URL back here (or in الإعدادات).
 var SYNC_URL = 'https://script.google.com/macros/s/AKfycbw9OcvgHmW0uof5AqSQxtHjlM_jUrbAno1rUpEa918jUMgyiZHwpx6oNkNO-aaL2HnT/exec';
 var dataReady = true;      /* بنسمح بالكتابة بس بعد ما بيانات المصنع توصل */
+var cachedView = false;    /* بنعرض آخر نسخة محفوظة بسرعة والسيرفر بيحدّث في الخلفية */
 var dataLoading = false;
 var dataFailed = false;
 var TOKEN_KEY = 'alfady.token';
@@ -932,7 +933,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3660';
+var BUILD_STAMP = 'v2026-12-28-3670';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1661,7 +1662,7 @@ function render() {
     document.getElementById('app').innerHTML = loginHTML(loginErr);
     return;
   }
-  if (!dataReady) {
+  if (!dataReady && !cachedView) {
     document.getElementById('app').innerHTML = '<main class="page"><div class="loadgate">' +
       '<div class="spin"></div>' +
       '<b>' + (dataFailed ? 'مش قادر أجيب بيانات المصنع' : 'بيتم تحميل بيانات المصنع…') + '</b>' +
@@ -1673,7 +1674,13 @@ function render() {
     return;
   }
   var printOnly = route.name === 'print';
-  document.getElementById('app').innerHTML = (printOnly ? '' : navHTML()) + '<main class="page">' + body + '</main>' + (menuOpen ? menuSheetHTML() : '');
+  var cacheBar = '';
+  if (cachedView) {
+    cacheBar = dataFailed
+      ? '<div class="cachebar bad"><b>مش قادر أجيب آخر نسخة من السيرفر</b><span>دي آخر نسخة محفوظة على الجهاز. الكتابة مقفولة لحد ما النت يرجع.</span><button class="btn" data-act="retry-pull">إعادة المحاولة</button></div>'
+      : '<div class="cachebar"><b>بيفتح من آخر نسخة محفوظة</b><span>بيحدّث دلوقتي… الكتابة تفتح أول ما البيانات الجديدة توصل.</span></div>';
+  }
+  document.getElementById('app').innerHTML = (printOnly ? '' : navHTML()) + '<main class="page">' + cacheBar + body + '</main>' + (menuOpen ? menuSheetHTML() : '');
   if (route.name === 'workshop') startWorkshopTimer();
   if (document.getElementById('q-pricebar')) updatePriceBar();
   document.querySelectorAll('table.tbl').forEach(function (tb) {
@@ -6077,31 +6084,47 @@ function boot() {
   }
   db = load();
   snapSet();
-  dataReady = false; dataLoading = true; dataFailed = false;
+  dataReady = false; dataLoading = true; dataFailed = false; cachedView = false;
   render();
+  /* بنفتح على آخر نسخة محفوظة على طول — والسيرفر بيحدّث في الخلفية */
+  if (db.orders && db.orders.length && !db._isSeed) { showCachedView(); }
   /* لو localStorage فشل (الميجا خلصت) بنجيب النسخة من IndexedDB */
-  if (!db.orders || !db.orders.length) {
+  else {
     idbGet('db', function (cached) {
-      if (cached && cached.orders && cached.orders.length) { adoptServerDb(cached); render(); }
+      if (cached && cached.orders && cached.orders.length && !cached._isSeed) { adoptServerDb(cached); showCachedView(); }
     });
   }
   /* لو فيه نسخة محفوظة حديثة جدًا مش محتاجين ننزّل 3 ميجا تاني */
   idbGet('dbAt', function (at) {
     var age = at ? (Date.now() - at) : Infinity;
-    if (age < 45000 && db && db.orders && db.orders.length) { syncNote('شغال على آخر نسخة محفوظة'); dataReady = true; dataLoading = false; render(); return; }
+    if (age < 45000 && db && db.orders && db.orders.length) { cachedView = false; syncNote('شغال على آخر نسخة محفوظة'); dataReady = true; dataLoading = false; render(); return; }
     pullSession(1);
   });
+}
+function showCachedView() {
+  if (dataReady) return;
+  cachedView = true; dataLoading = false; dataFailed = false;
+  render();
+  syncNote('بيفتح من آخر نسخة محفوظة — بيحدّث…');
+}
+function renderAfterPull(wasCached) {
+  if (!wasCached) { render(); return; }
+  var ae = document.activeElement;
+  var typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && String(ae.value || '').length > 0;
+  if (typing) { syncNote('البيانات اتحدثت من السيرفر'); try { toast('البيانات اتحدثت من السيرفر'); } catch (e) {} return; }
+  render();
 }
 function pullSession(tries) {
   api('pullLite').then(function (res) {
     if (res && res.ok) {
       auth.user = res.user;
       userSet(res.user);
+      var wasCached = cachedView;
       if (res.db && res.db.orders) { adoptServerDb(res.db); }
       else { pushNow(); }
-      dataReady = true; dataLoading = false; dataFailed = false;
+      dataReady = true; dataLoading = false; dataFailed = false; cachedView = false;
       if (db._custLite) loadCustomers();
-      render();
+      renderAfterPull(wasCached);
       return;
     }
     if (res && res.error === 'unauthorized') {
@@ -6121,7 +6144,8 @@ function pullSession(tries) {
     dataLoading = false; dataFailed = true; dataReady = false;
     render();
   }).catch(function () {
-    syncNote('النت واقف — شغال على آخر نسخة محفوظة');
+    syncNote('النت واقف — معروض آخر نسخة محفوظة');
+    dataLoading = false; dataFailed = true;
     render();
   });
 }
