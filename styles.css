@@ -352,14 +352,15 @@ button{font-family:inherit}
 }
 @media (min-width:640px){ .modal-back{align-items:center;padding:16px} }
 .modal{
-  background:var(--surface);width:100%;max-width:540px;max-height:92vh;overflow:auto;
+  background:var(--surface);width:100%;max-width:540px;max-height:92vh;overflow:hidden;
+  display:flex;flex-direction:column;
   border-radius:22px 22px 0 0;box-shadow:0 -10px 40px rgba(16,24,28,.2);
 }
 @media (min-width:640px){ .modal{border-radius:20px} }
-.modal-head{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line-2)}
+.modal-head{flex:0 0 auto;background:var(--surface);display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line-2)}
 .modal-head h3{flex:1}
-.modal-body{padding:16px 18px}
-.modal-foot{padding:14px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line-2);display:flex;gap:8px;flex-wrap:wrap}
+.modal-body{padding:16px 18px 22px;overflow:auto;flex:1 1 auto;min-height:0}
+.modal-foot{padding:14px 18px calc(14px + env(safe-area-inset-bottom));flex:0 0 auto;background:var(--surface);border-top:1px solid var(--line-2);display:flex;gap:8px;flex-wrap:wrap}
 .modal-foot .btn{flex:1;min-width:130px}
 
 /* ---------------- print ---------------- */

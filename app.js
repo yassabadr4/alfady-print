@@ -917,7 +917,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3330';
+var BUILD_STAMP = 'v2026-12-28-3340';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
