@@ -379,7 +379,7 @@ function migrate(d) {
     var codeRe = /كود العميل القديم:\s*([0-9]+)/;
     (d.orders || []).forEach(function (o) {
       if (String(o.id || '').indexOf('o-imp-') !== 0) return;
-      if (!o.lines || !o.lines.length) o.noLines = true;
+      if (!o.lines || !o.lines.length) o.noLines = true; else delete o.noLines;
       if (!o.customerId && o.note) {
         var m2 = codeRe.exec(o.note);
         if (m2) {
@@ -585,7 +585,7 @@ function docsOfOrder(o) {
     .sort(function (a, b) { return b.no - a.no; });
 }
 function orderFinished(o) {
-  if (!o || o.noLines) return false;
+  if (!o || !o.lines || !o.lines.length) return false;
   return !!(o.lines && o.lines.length && o.lines.every(function (l) { return l.done; }));
 }
 function currentStage(l) { if (!l.plan || !l.plan.length) return null; var o = lineOpenStages(l); return o.length ? o[0] : null; }
@@ -664,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2870';
+var BUILD_STAMP = 'v2026-12-28-2880';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1339,7 +1339,7 @@ function orderState(o) {
   var open = 0;
   o.lines.forEach(function (l) { if (!l.done) open++; });
   if (o.stopped) return '<span class="badge red">موقوفة</span>';
-  if (o.noLines || !o.lines.length) return '<span class="badge gray">بدون سطور</span>';
+  if (!o.lines || !o.lines.length) return '<span class="badge gray">بدون سطور</span>';
   if (!open) return '<span class="badge green">خلصت</span>';
   return (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + '<span class="badge teal">' + open + ' سطر شغّال</span>';
 }
