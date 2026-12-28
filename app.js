@@ -664,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2880';
+var BUILD_STAMP = 'v2026-12-28-2890';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1345,7 +1345,7 @@ function orderState(o) {
 }
 
 /* -------------------------------- الطلبيات ------------------------------- */
-var ordersFilter = { q: '', state: 'all', imp: 'real', mode: 'orders' };
+var ordersFilter = { q: '', state: 'all', imp: 'all', mode: 'orders' };
 function normNo(x) {
   var t = String(x == null ? '' : x).replace(/[^0-9]/g, '');
   return t.replace(/^0+/, '');
@@ -1391,7 +1391,7 @@ function viewOrdersLines(visible, realN, impN) {
       '</tr>';
   }).join('');
   return '<div class="page-head"><div><h1>الطلبيات</h1><div class="sub">' +
-      (isManager() ? (realN + ' طلبية' + (impN ? ' · ' + impN + ' مستوردة' : '')) : (visible.length + ' طلبية فيها شغلك بس')) +
+      (isManager() ? (visible.length + ' طلبية') : (visible.length + ' طلبية فيها شغلك بس')) +
       ' · ' + rows.length + ' سطر</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
     '<div class="filters">' +
@@ -1446,7 +1446,7 @@ function viewOrders() {
     var known = hasTotal(o);
     var rem = known ? Math.max(0, total - num(o.deposit)) : 0;
     return '<a class="orow' + (o.rush && openN > 0 ? ' rush' : '') + '" href="#/order/' + o.id + '">' +
-      '<span class="orow-no">' + o.no + (mizanOf(o) ? '<i class="mz">' + esc(mizanOf(o)) + '</i>' : '') + '</span>' +
+      '<span class="orow-no">' + o.no + '</span>' +
       '<span class="orow-main"><b>' + esc(c.name) + (o.rush ? ' <span class="badge red sm">مستعجل</span>' : '') + '</b>' +
         '<i>' + dmy(o.date) + ' · ' + o.lines.length + ' سطر · إجمالي ' + (known ? money(total) : '—') +
           ((c.mobile || c.phone) ? ' · <span class="ocard-ph">' + esc(c.mobile || c.phone) + '</span>' : '') + '</i></span>' +
@@ -1458,7 +1458,7 @@ function viewOrders() {
       (isManager()
         ? (viewAs() !== 'all'
             ? (all.length + ' طلبية لـ ' + viewAs())
-            : (realN + ' طلبية' + (impN ? ' · ' + impN + ' مستوردة من الميزان في تاب لوحدها' : '')))
+            : (all.length + ' طلبية'))
         : (all.length + ' طلبية فيها شغلك بس')) + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-orders">تصدير Excel</button></div>' +
     '<div class="filters">' +
@@ -1471,7 +1471,7 @@ function viewOrders() {
         return '<button class="chip ' + (ordersFilter.state === k ? 'on' : '') + '" data-act="orders-filter" data-id="' + k + '">' + t + '</button>';
       }).join('') +
     '</div>' +
-    (isManager()
+    (isManager() && false
       ? '<div class="filters">' +
         ['real:طلبيات المحل (' + realN + ')', 'imp:مستورد من الميزان (' + impN + ')', 'all:الكل'].map(function (x) {
           var k = x.split(':')[0], t = x.slice(k.length + 1);
@@ -1705,7 +1705,7 @@ function viewOrder(id) {
     '<div class="page-head"><div><h1>طلبية ' + o.no + '</h1>' +
       '<div class="sub">' + (o.date ? dmy(o.date) + ' · ' : '') + (o.customerId
         ? '<a class="clink" href="#/customer/' + c.id + '">' + esc(c.name) + '</a>' + (c.code ? ' · كود ' + esc(c.code) : '') + (c.phone ? ' · ' + esc(c.phone) : '') + (c.mobile ? ' · موبيل ' + esc(c.mobile) : '')
-        : '<span class="badge gold">مستورد — بدون عميل</span>') + '</div></div>' +
+        : '<span class="badge gold">بدون عميل</span>') + '</div></div>' +
       '<div class="grow"></div>' + orderState(o) + '</div>' +
     '<div class="actionbar">' +
       '<a class="btn" href="#/print/' + o.id + '">طباعة الإيصال</a>' +
