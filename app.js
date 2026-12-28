@@ -938,7 +938,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-29-3750';
+var BUILD_STAMP = 'v2026-12-29-3770';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1235,6 +1235,7 @@ function loadCustomers(cb) {
   }).catch(function () { custLoading = false; });
 }
 function fullSave() {
+  if (db && db._partial) return;
   api('save', { db: db }).then(function (r) {
     if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ كله · ' + new Date().toLocaleTimeString('ar-EG')); }
     else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
@@ -1282,7 +1283,7 @@ function pushNow() {
     var j = JSON.stringify(o);
     if (syncSnap.orders[o.id] !== j) upsert.push(o);
   });
-  Object.keys(syncSnap.orders).forEach(function (id) { if (!nowIds[id]) del.push(id); });
+  if (!db._partial) Object.keys(syncSnap.orders).forEach(function (id) { if (!nowIds[id]) del.push(id); });
   (db.notifications || []).forEach(function (x) { if (!syncSnap.notif[x.id]) notif.push(x); });
   if (!upsert.length && !del.length && !notif.length) { syncNote('مفيش تغييرات'); return; }
   var payload = { upsert: upsert, del: del, notif: notif };
@@ -1296,11 +1297,56 @@ function pushNow() {
     } else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
   }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
 }
+/* دمج طلبيات جاية من السيرفر جوه القايمة الحالية (تحديث بالمطابقة، وإضافة الجديد) */
+function mergeOrders(list) {
+  if (!list || !list.length) return 0;
+  var ix = {};
+  (db.orders || []).forEach(function (o, i) { ix[o.id] = i; });
+  var names = {};
+  (db.customers || []).forEach(function (c) { if (c && c.id) names[c.id] = c.name || ''; });
+  var n = 0;
+  list.forEach(function (o) {
+    if (!o || !o.id) return;
+    if (o.customerId && !o.__cust && names[o.customerId]) o.__cust = names[o.customerId];
+    if (ix[o.id] !== undefined) db.orders[ix[o.id]] = o; else { db.orders.push(o); ix[o.id] = db.orders.length - 1; }
+    if (syncSnap && syncSnap.orders) syncSnap.orders[o.id] = JSON.stringify(o);
+    n++;
+  });
+  return n;
+}
+/* باقي الطلبيات القديمة بتتحمّل في الخلفية شهر ورا شهر */
+var restLoading = false;
+function loadRest(cb) {
+  if (!db || !db._partial || !auth.token) { if (cb) cb(); return; }
+  if (restLoading) return;
+  restLoading = true;
+  var before = '';
+  (function step() {
+    api('ordersChunk', { before: before }).then(function (r) {
+      if (!r || !r.ok) { restLoading = false; db._partial = null; render(); if (cb) cb(); return; }
+      mergeOrders(r.orders || []);
+      if (db._partial) db._partial.loaded = (db.orders || []).length;
+      before = r.ym || '';
+      if (r.more && before) { setTimeout(step, 120); return; }
+      restLoading = false;
+      db._partial = null;
+      try { saveLocal(); idbSet('db', db); } catch (e) {}
+      snapSet();
+      render();
+      if (cb) cb();
+    }).catch(function () { restLoading = false; db._partial = null; render(); if (cb) cb(); });
+  })();
+}
 function pullNow(then) {
   if (!auth.token) { if (then) then(); return; }
-  api('pullLite').then(function (res) {
-    if (res && res.ok && res.db && res.db.orders) { adoptServerDb(res.db); if (db._custLite) loadCustomers(); render(); }
-    syncNote('متزامن · ' + new Date().toLocaleTimeString('ar-EG'));
+  api('pullHot', { hot: 1 }).then(function (res) {
+    if (res && res.ok && res.db && res.db.orders) {
+      adoptServerDb(res.db);
+      db._partial = { total: res.totalOrders || 0, loaded: (db.orders || []).length };
+      if (db._custLite) loadCustomers();
+      render();
+      loadRest(function () { syncNote('متزامن · ' + new Date().toLocaleTimeString('ar-EG')); });
+    } else { syncNote('متزامن · ' + new Date().toLocaleTimeString('ar-EG')); }
     if (then) then();
   }).catch(function (e) { syncNote('تعذر السحب: ' + e.message); if (then) then(); });
 }
@@ -2777,8 +2823,8 @@ function startWorkshopTimer() {
   if (wsTimer) return;
   wsTimer = setInterval(function () {
     if (route.name !== 'workshop') { clearInterval(wsTimer); wsTimer = null; return; }
-    api('pullLite').then(function (r) {
-      if (r && r.ok && r.db && r.db.orders) { adoptServerDb(r.db); if (db._custLite) loadCustomers(); render(); }
+    api('pullHot', { hot: 1 }).then(function (r) {
+      if (r && r.ok && r.db && r.db.orders) { mergeOrders(r.db.orders); render(); }
     }).catch(function () {});
   }, 60000);
 }
@@ -5461,7 +5507,7 @@ function handleAct(act, el, ev) {
       var lu = val('lg-user').trim().toLowerCase(), lp = val('lg-pass');
       if (!lu || !lp) { loginErr = 'اكتب اسم المستخدم وكلمة السر'; render(); break; }
       authBusy = true; loginErr = ''; dataReady = false; dataLoading = true; dataFailed = false; render();
-      api('login', { username: lu, password: lp }).then(function (r) {
+      api('login', { username: lu, password: lp, hot: 1 }).then(function (r) {
         authBusy = false;
         if (!r || !r.ok) {
           loginErr = (r && r.locked) ? ((r.error || 'الحساب مقفول') ) : ((r && r.error) || 'مش عارف ادخل');
@@ -5476,10 +5522,10 @@ function handleAct(act, el, ev) {
         } else if (r.user.roles && r.user.roles.length && !(tEnt.roles && tEnt.roles.length)) {
           tEnt.roles = r.user.roles.slice();
         }
-        if (r.db && r.db.orders) { adoptServerDb(r.db); dataReady = true; dataLoading = false; dataFailed = false; }
+        if (r.db && r.db.orders) { adoptServerDb(r.db); db._partial = { total: r.totalOrders || 0, loaded: (db.orders || []).length }; dataReady = true; dataLoading = false; dataFailed = false; }
         else { dataFailed = true; dataLoading = false; render(); return; }
         if (db._custLite) loadCustomers();
-        go('#/home'); render(); toast('أهلاً ' + r.user.name);
+        go('#/home'); render(); loadRest(); toast('أهلاً ' + r.user.name);
       }).catch(function (e) { authBusy = false; dataReady = true; dataLoading = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
@@ -6107,7 +6153,7 @@ function boot() {
   /* لو localStorage فشل (الميجا خلصت) بنجيب النسخة من IndexedDB */
   else {
     idbGet('db', function (cached) {
-      if (cached && cached.orders && cached.orders.length && !cached._isSeed) { adoptServerDb(cached); showCachedView(); }
+      if (cached && cached.orders && cached.orders.length && !cached._isSeed) { adoptServerDb(cached); try { delete db._partial; } catch (e0) {} showCachedView(); }
     });
   }
   /* لو فيه نسخة محفوظة حديثة جدًا مش محتاجين ننزّل 3 ميجا تاني */
@@ -6131,18 +6177,22 @@ function renderAfterPull(wasCached) {
   render();
 }
 function pullSession(tries) {
-  api('pullLite').then(function (res) {
+  api('pullHot', { hot: 1 }).then(function (res) {
     if (res && res.ok) {
       auth.user = res.user;
       userSet(res.user);
       var wasCached = cachedView;
-      if (res.db && res.db.orders) { adoptServerDb(res.db); }
+      if (res.db && res.db.orders) {
+        adoptServerDb(res.db);
+        db._partial = { total: res.totalOrders || 0, loaded: (db.orders || []).length };
+      }
       else { pushNow(); }
       dataReady = true; dataLoading = false; dataFailed = false; cachedView = false;
       if (db._custLite) loadCustomers();
       /* دور المستخدم من قائمة الفريق بيتحفظ على الجهاز عشان الفتح السريع يبقى بدور صح */
       try { var ca = currentAccount(); if (ca && ca.roles && ca.roles.length) { auth.user = ca; userSet(ca); } } catch (e1) {}
       renderAfterPull(wasCached);
+      loadRest();
       return;
     }
     if (res && res.error === 'unauthorized') {
