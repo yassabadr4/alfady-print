@@ -450,6 +450,7 @@ function migrate(d) {
   (d.customers || []).forEach(function (c) { if (c.mobile === undefined) c.mobile = ''; });
   if (!d.documents) d.documents = [];
   if (!d.waiting) d.waiting = [];
+  if (!d.cash) d.cash = [];
   ['suppliers', 'drivers', 'countries', 'govs', 'groups', 'subgroups'].forEach(function (k) { if (!d[k]) d[k] = []; });
   if (!d.itemTypes) d.itemTypes = [];
   if (!d.countries.length) d.countries.push({ id: 'k-eg', name: 'مصر' });
@@ -879,7 +880,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3190';
+var BUILD_STAMP = 'v2026-12-28-3200';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1296,6 +1297,7 @@ function menuSheetHTML() {
   daily.push(['#/orders', 'الطلبيات', '', 'orders']);
   daily.push(['#/board', 'متابعة الشغل', '', 'board']);
   daily.push(['#/waiting', 'انتظار عميل', waitOpen().length ? String(waitOpen().length) : '', 'waiting']);
+  daily.push(['#/cash', 'الخزنة والكاشير', '', 'cash']);
   groups.push(['الشغل اليومي', daily]);
 
   var stages = [];
@@ -1480,6 +1482,7 @@ function render() {
     case 'machrep': body = viewMachRep(); break;
     case 'dirs': body = viewDirs(); break;
     case 'dir': body = viewDir(route.id); break;
+    case 'cash': body = viewCash(); break;
     case 'status': body = viewStatus(route.id, route.sub); break;
     default: body = viewHome();
   }
@@ -4301,6 +4304,31 @@ function handleAct(act, el, ev) {
       Object.keys(sv).forEach(function (k) { sr[k] = sv[k]; });
       save(); closeModal(); render(); toast('اتحفظ'); break;
     }
+    case 'cash-add': {
+      var ctyp = (document.getElementById('csh-type') || {}).value || 'in';
+      var camt = num(val('csh-amt'));
+      if (camt <= 0) { toast('اكتب مبلغ أكبر من صفر'); return; }
+      cashManual().push({ id: uid('csh-'), at: Date.now(), type: ctyp === 'out' ? 'out' : 'in', amount: camt, note: val('csh-note').trim(), by: userName() });
+      save(); render();
+      toast((ctyp === 'out' ? 'مصروف ' : 'إيراد ') + money(camt) + ' — رصيد الخزنة ' + money(cashBalance()));
+      break;
+    }
+    case 'cash-del': {
+      if (!isManager()) { toast('الحذف للمدير بس'); return; }
+      var cdel = cashManual().filter(function (c) { return c.id === id; })[0];
+      if (!cdel) return;
+      db.cash = cashManual().filter(function (c) { return c.id !== id; });
+      save(); render(); toast('اتشالت الحركة');
+      break;
+    }
+    case 'export-cash': {
+      var cr = [['النوع', 'التاريخ', 'البيان', 'المبلغ', 'بواسطة']];
+      cashManual().slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).forEach(function (c) {
+        cr.push([c.type === 'out' ? 'مصروف' : 'إيراد', dmyhm(c.at), c.note || '', num(c.amount), c.by || '']);
+      });
+      cr.push([], ['رصيد الخزنة', cashBalance()], ['تحصيلات الطلبيات', collectedAll()], ['متبقي على العملاء', (function () { var t = 0; owedRows().forEach(function (r) { t += r.rem; }); return t; })()]);
+      exportCSV('cash', cr); break;
+    }
     case 'dir-del': {
       var xk = el.getAttribute('data-sub');
       var xx = dirFind(xk, id);
@@ -6172,6 +6200,107 @@ function dirReadFields(d, prefix) {
     o[f[0]] = el ? String(el.value || '').trim() : '';
   });
   return o;
+}
+
+/* ============================ الخزنة والكاشير ============================ */
+function cashManual() { if (!db.cash) db.cash = []; return db.cash; }
+function collectedAll() {
+  var t = 0;
+  (db.orders || []).forEach(function (o) {
+    var pays = o.payments || [];
+    if (pays.length) pays.forEach(function (p) { t += num(p.amount); });
+    else t += num(o.deposit);
+  });
+  return t;
+}
+function cashManualIn() { var t = 0; cashManual().forEach(function (c) { if (c.type !== 'out') t += num(c.amount); }); return t; }
+function cashManualOut() { var t = 0; cashManual().forEach(function (c) { if (c.type === 'out') t += num(c.amount); }); return t; }
+function cashBalance() { return collectedAll() + cashManualIn() - cashManualOut(); }
+function cashOn(iso) {
+  var t = 0;
+  cashManual().forEach(function (c) { if (isoLocal(c.at) === iso) t += (c.type === 'out' ? -num(c.amount) : num(c.amount)); });
+  return t;
+}
+function owedRows() {
+  var out = [];
+  (db.orders || []).forEach(function (o) {
+    if (o.stopped) return;
+    var tot = orderTotal(o), paid = num(o.deposit), rem = Math.max(0, tot - paid);
+    if (rem <= 0) return;
+    out.push({ o: o, tot: tot, paid: paid, rem: rem });
+  });
+  out.sort(function (a, b) { return b.rem - a.rem; });
+  return out;
+}
+function owedByCustomer() {
+  var m = {};
+  owedRows().forEach(function (r) {
+    var c = cust(r.o.customerId);
+    var k = c.id || c.name;
+    var b = m[k] || (m[k] = { c: c, tot: 0, paid: 0, rem: 0, n: 0 });
+    b.tot += r.tot; b.paid += r.paid; b.rem += r.rem; b.n++;
+  });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.rem - a.rem; });
+}
+function viewCash() {
+  if (!canSee('cash')) return noAccessHTML();
+  var today = todayISO();
+  var bal = cashBalance(), coll = collectedAll(), man = cashManualIn(), out = cashManualOut();
+  var owed = owedRows(), byC = owedByCustomer();
+  var owedSum = 0; owed.forEach(function (r) { owedSum += r.rem; });
+  var pays = paymentsOn(today);
+  var todayCash = takingsOn(today);
+  var payHTML = pays.map(function (x) {
+    return '<div class="srow"><span class="srow-name">' + x.order.no + ' · ' + esc(cust(x.order.customerId).name) +
+      '<i>' + dmyhm(x.pay.at) + ' · ' + esc(x.pay.by || '') + (x.pay.note ? ' · ' + esc(x.pay.note) : '') + '</i></span>' +
+      '<b>' + money(x.pay.amount) + '</b></div>';
+  }).join('');
+  var moves = cashManual().slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); }).slice(0, 60).map(function (c) {
+    var isOut = c.type === 'out';
+    return '<div class="srow"><span class="srow-name">' + (isOut ? 'مصروف' : 'إيراد') + ' · ' + esc(c.note || 'بدون بيان') +
+      '<i>' + dmyhm(c.at) + ' · ' + esc(c.by || '') + '</i></span>' +
+      '<b style="color:' + (isOut ? '#b3261e' : 'inherit') + '">' + (isOut ? '−' : '+') + money(c.amount) + '</b>' +
+      (isManager() ? '<button class="mini danger" data-act="cash-del" data-id="' + c.id + '">×</button>' : '') + '</div>';
+  }).join('');
+  var ordRows = owed.slice(0, 50).map(function (r) {
+    var c = cust(r.o.customerId);
+    return '<div class="orow"><span class="orow-no">' + r.o.no + '</span>' +
+      '<span class="orow-main"><b>' + esc(c.name) + '</b>' +
+        '<i>' + dmy(r.o.date) + ' · إجمالي ' + money(r.tot) + ' · مدفوع ' + money(r.paid) + '</i></span>' +
+      '<span class="orow-side"><b class="num">' + money(r.rem) + '</b>' +
+        '<button class="btn sm primary" data-act="dep-edit" data-id="' + r.o.id + '">تحصيل</button></span></div>';
+  }).join('');
+  var custRows = byC.slice(0, 30).map(function (b) {
+    return '<div class="orow"><span class="orow-no">' + b.n + '</span>' +
+      '<span class="orow-main"><b>' + esc(b.c.name) + '</b><i>' + b.n + ' طلبية · إجمالي ' + money(b.tot) + ' · مدفوع ' + money(b.paid) + '</i></span>' +
+      '<span class="orow-side"><b class="num">' + money(b.rem) + '</b></span></div>';
+  }).join('');
+  return '<div class="page-head"><div><h1>الخزنة والكاشير</h1><div class="sub">' + dmy(today) + ' · المدفوع والمتبقي والحركة اليومية</div></div>' +
+      '<div class="grow"></div><a class="btn sm" href="#/close">تقفيل اليوم</a>' +
+      '<button class="btn sm" data-act="export-cash">تصدير Excel</button></div>' +
+    '<div class="money-strip">' +
+      '<div><b>' + money(bal) + '</b><span>رصيد الخزنة</span></div>' +
+      '<div><b>' + money(todayCash) + '</b><span>تحصيل النهاردة</span></div>' +
+      '<div><b>' + money(owedSum) + '</b><span>متبقي على العملاء</span></div>' +
+      '<div><b>' + money(out) + '</b><span>مصروفات مسجلة</span></div>' +
+    '</div>' +
+    '<div class="sec"><h2>حركة الخزنة</h2><span class="sec-sub">إيراد ومصروف خارج تحصيلات الطلبيات</span></div>' +
+    '<div class="card"><div class="card-body"><div class="entry-grid">' +
+      '<label class="fld"><span>النوع</span><select id="csh-type"><option value="in">إيراد</option><option value="out">مصروف</option></select></label>' +
+      '<label class="fld"><span>المبلغ</span><input id="csh-amt" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>' +
+      '<label class="fld wide"><span>البيان</span><input id="csh-note" placeholder="مثال: خامات / بوفيه / تحويل من الخزنة"></label>' +
+    '</div><div class="entry-foot"><button class="btn primary" data-act="cash-add">سجّل الحركة</button>' +
+      '<span class="err" id="csh-err"></span></div>' +
+    '<div class="stage-settings">' + (moves || '<div class="empty">مفيش حركة خزنة مسجلة</div>') + '</div>' +
+    '<div class="hint" style="margin-top:8px">الرصيد = تحصيلات الطلبيات (' + money(coll) + ') + إيراد يدوي (' + money(man) + ') − مصروف (' + money(out) + ').</div>' +
+    '</div></div>' +
+    '<div class="sec"><h2>تحصيل النهاردة</h2><span class="sec-sub">' + pays.length + ' دفعة · ' + money(todayCash) + '</span></div>' +
+    '<div class="card"><div class="card-body">' + (payHTML || '<div class="empty">مفيش تحصيل النهاردة</div>') + '</div></div>' +
+    '<div class="sec"><h2>السداد — طلبيات عليها باقي</h2><span class="sec-sub">' + owed.length + ' طلبية · ' + money(owedSum) + '</span></div>' +
+    '<div class="olist">' + (ordRows || '<div class="empty">مفيش باقي على حد — تمام</div>') + '</div>' +
+    (owed.length > 50 ? '<div class="note">بيتعرض 50 من ' + owed.length + ' — رتّب من التقارير أو دوّر على العميل.</div>' : '') +
+    '<div class="sec"><h2>متبقي كل عميل</h2><span class="sec-sub">أكبر 30 عميل</span></div>' +
+    '<div class="olist">' + (custRows || '<div class="empty">مفيش</div>') + '</div>';
 }
 
 try { boot(); parseRoute(); setTimeout(checkForUpdate, 1500); }
