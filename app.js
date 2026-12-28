@@ -664,7 +664,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-2940';
+var BUILD_STAMP = 'v2026-12-28-2955';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3341,6 +3341,7 @@ function viewPrint(id) {
       '<div class="print-toolbar">' +
         '<a class="btn" href="#/order/' + o.id + '">رجوع</a>' +
         '<button class="btn primary" data-act="do-print">طباعة ٣ نسخ</button>' +
+        '<button class="btn" data-act="slip-pdf" data-id="' + o.id + '">تنزيل PDF</button>' +
         '<button class="btn" data-act="wa-slip" data-id="' + o.id + '">واتساب</button>' +
         '<span class="hint">نسخة العميل · نسخة الإيصال · نسخة الورشة</span>' +
       '</div></div>' +
@@ -3349,6 +3350,115 @@ function viewPrint(id) {
       printCopy(o, c, 'نسخة الإيصال') +
       printCopy(o, c, 'نسخة الورشة') +
     '</div>';
+}
+
+
+/* ------------------------- إيصال PDF من غير إنترنت -------------------------
+   بنرسم الإيصال على canvas (المتصفح بيعمل تشكيل العربي صح)، وبعدين بنلفّ
+   الصورة في ملف PDF بسيط من صفحة واحدة. مفيش أي مكتبة خارجية. */
+function slipCanvas(o, c) {
+  var W = 1240, H = 1754;
+  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  var ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  var labels = ['نسخة العميل', 'نسخة الإيصال', 'نسخة الورشة'];
+  var top = 40, blockH = Math.floor((H - 80) / 3);
+  labels.forEach(function (lab, i) { drawSlipBlock(ctx, o, c, lab, top + i * blockH, W - 60, blockH - 18); });
+  return cv;
+}
+function drawSlipBlock(ctx, o, c, label, y, w, h) {
+  var x = 30;
+  var shop = (db.settings && db.settings.shop) || 'الفادى برنت';
+  var bh = Math.min(h, 330);
+  ctx.strokeStyle = '#d8d1c4'; ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, w, bh);
+  ctx.save();
+  ctx.setLineDash([10, 8]); ctx.strokeStyle = '#cfc7b9'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y + h - 6); ctx.lineTo(x + w, y + h - 6); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#1f6b4d'; ctx.font = 'bold 40px system-ui, "Segoe UI", Tahoma, sans-serif';
+  ctx.fillText(shop, x + w - 24, y + 56);
+  ctx.fillStyle = '#6b635a'; ctx.font = '26px system-ui, "Segoe UI", Tahoma, sans-serif';
+  ctx.fillText(label, x + w - 24, y + 92);
+  ctx.fillStyle = '#221f1b'; ctx.font = 'bold 34px system-ui, "Segoe UI", Tahoma, sans-serif';
+  ctx.fillText('طلبية ' + o.no, x + 24 + 260, y + 56);
+  ctx.font = '24px system-ui, "Segoe UI", Tahoma, sans-serif';
+  ctx.fillStyle = '#3a3630';
+  ctx.fillText(dmy(o.date || ''), x + 24 + 260, y + 92);
+  ctx.fillStyle = '#221f1b'; ctx.font = '28px system-ui, "Segoe UI", Tahoma, sans-serif';
+  ctx.fillText(c.name || 'بدون عميل', x + w - 24, y + 140);
+  ctx.font = '22px system-ui, "Segoe UI", Tahoma, sans-serif'; ctx.fillStyle = '#6b635a';
+  var meta = [];
+  if (c.code) meta.push('كود ' + c.code);
+  if (c.mobile || c.phone) meta.push(c.mobile || c.phone);
+  if (meta.length) ctx.fillText(meta.join(' · '), x + w - 24, y + 172);
+
+  var ty = y + 210;
+  ctx.strokeStyle = '#e6e0d5'; ctx.beginPath(); ctx.moveTo(x + 16, ty - 26); ctx.lineTo(x + w - 16, ty - 26); ctx.stroke();
+  ctx.fillStyle = '#6b635a'; ctx.font = 'bold 22px system-ui, "Segoe UI", Tahoma, sans-serif';
+  ctx.fillText('الصنف', x + w - 24, ty);
+  ctx.fillText('كمية', x + w - 470, ty);
+  ctx.fillText('سعر', x + w - 610, ty);
+  ctx.fillText('الإجمالي', x + 90, ty);
+  ty += 14;
+  ctx.strokeStyle = '#efe9df'; ctx.beginPath(); ctx.moveTo(x + 16, ty); ctx.lineTo(x + w - 16, ty); ctx.stroke();
+  ty += 34;
+  ctx.fillStyle = '#221f1b'; ctx.font = '25px system-ui, "Segoe UI", Tahoma, sans-serif';
+  (o.lines || []).slice(0, 6).forEach(function (l) {
+    var lt = lineTotal(l);
+    ctx.fillText(String(l.itemName || '').slice(0, 34), x + w - 24, ty);
+    ctx.fillText(money(l.qty), x + w - 470, ty);
+    ctx.fillText(l.price == null ? '—' : money(l.price), x + w - 610, ty);
+    ctx.fillText(lt == null ? '—' : money(lt), x + 90, ty);
+    ty += 34;
+  });
+  var tot = orderTotal(o), dep = num(o.deposit), rem = Math.max(0, tot - dep);
+  ty += 10;
+  ctx.strokeStyle = '#e6e0d5'; ctx.beginPath(); ctx.moveTo(x + 16, ty - 20); ctx.lineTo(x + w - 16, ty - 20); ctx.stroke();
+  ctx.font = 'bold 26px system-ui, "Segoe UI", Tahoma, sans-serif'; ctx.fillStyle = '#221f1b';
+  ctx.fillText('الإجمالي ' + (hasTotal(o) ? money(tot) : '—'), x + w - 24, ty + 14);
+  ctx.fillText('المدفوع ' + money(dep), x + w - 420, ty + 14);
+  ctx.fillText('الباقي ' + money(rem), x + w - 700, ty + 14);
+  if (o.note) { ctx.fillStyle = '#6b635a'; ctx.font = '21px system-ui, "Segoe UI", Tahoma, sans-serif'; ctx.fillText(String(o.note).slice(0, 60), x + w - 24, ty + 54); }
+}
+function pdfBytesFromJpeg(dataUrl, wPt, hPt, imgW, imgH) {
+  var b64 = String(dataUrl).split(',')[1] || '';
+  var bin = atob(b64), img = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) img[i] = bin.charCodeAt(i);
+  var enc = new TextEncoder(), chunks = [], len = 0, offs = [0];
+  function push(v) { var b = (v instanceof Uint8Array) ? v : enc.encode(v); chunks.push(b); len += b.length; }
+  function mark() { offs.push(len); }
+  push('%PDF-1.4\n');
+  mark(); push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  mark(); push('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  mark(); push('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + wPt + ' ' + hPt + '] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>\nendobj\n');
+  var content = 'q\n' + wPt + ' 0 0 ' + hPt + ' 0 0 cm\n/Im0 Do\nQ\n';
+  mark(); push('4 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+  mark(); push('5 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + imgW + ' /Height ' + imgH +
+    ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.length + ' >>\nstream\n');
+  push(img); push('\nendstream\nendobj\n');
+  var xrefPos = len, xref = 'xref\n0 ' + offs.length + '\n0000000000 65535 f \n';
+  for (var k = 1; k < offs.length; k++) xref += ('0000000000' + offs[k]).slice(-10) + ' 00000 n \n';
+  push(xref);
+  push('trailer\n<< /Size ' + offs.length + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
+  var total = 0; chunks.forEach(function (b) { total += b.length; });
+  var out = new Uint8Array(total), p = 0;
+  chunks.forEach(function (b) { out.set(b, p); p += b.length; });
+  return out;
+}
+function slipPdf(o) {
+  var c = cust(o.customerId);
+  var cv = slipCanvas(o, c);
+  var url = cv.toDataURL('image/jpeg', 0.9);
+  var bytes = pdfBytesFromJpeg(url, 595, 842, cv.width, cv.height);
+  var blob = new Blob([bytes], { type: 'application/pdf' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'alfady-slip-' + o.no + '.pdf';
+  document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  toast('الإيصال نزل PDF');
 }
 
 /* -------------------------------- النوافذ -------------------------------- */
@@ -4628,6 +4738,7 @@ function handleAct(act, el, ev) {
       resetAll(); break;
 
     case 'do-print': window.print(); break;
+    case 'slip-pdf': { var po = byId(db.orders, id); if (po) slipPdf(po); break; }
 
     /* --------------------------- تصدير --------------------------- */
     case 'export-orders': {
