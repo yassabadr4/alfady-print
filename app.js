@@ -145,8 +145,13 @@ function userGet() {
 }
 function userSet(u) {
   try {
-    if (u) localStorage.setItem(USER_KEY, JSON.stringify({ id: u.id, name: u.name, username: u.username, role: u.role, roles: u.roles || [] }));
-    else localStorage.removeItem(USER_KEY);
+    if (!u) { localStorage.removeItem(USER_KEY); return; }
+    var prev = null;
+    try { prev = JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch (e0) { prev = null; }
+    var same = prev && ((u.id && prev.id === u.id) || (u.username && prev.username === u.username));
+    var roles = (u.roles && u.roles.length) ? u.roles.slice() : (same && prev.roles && prev.roles.length ? prev.roles.slice() : []);
+    var role = u.role || (roles[0] || '') || (same ? (prev.role || '') : '');
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: u.id, name: u.name, username: u.username, role: role, roles: roles }));
   } catch (e) {}
 }
 function signOutLocal() { auth.token = ''; auth.user = null; tokenSet(''); userSet(null); }
@@ -806,7 +811,8 @@ function rolesOf(u) {
   var t = teamEntry(u);
   if (t && t.roles && t.roles.length) return t.roles.slice();
   if (u && u.roles && u.roles.length) return u.roles.slice();
-  var one = (u && u.role) || (t && t.role) || '';
+  /* دور الحساب في قائمة الفريق أولى من دور مخزّن على الجهاز (ممكن يكون قديم) */
+  var one = (t && t.role) || (u && u.role) || '';
   return one ? [one] : [];
 }
 function roleOf(u) { var r = rolesOf(u); return r.indexOf('manager') >= 0 ? 'manager' : (r[0] || ''); }
@@ -933,7 +939,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3670';
+var BUILD_STAMP = 'v2026-12-28-3680';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
