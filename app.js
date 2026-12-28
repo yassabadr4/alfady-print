@@ -771,7 +771,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3080';
+var BUILD_STAMP = 'v2026-12-28-3090';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4276,6 +4276,8 @@ function handleAct(act, el, ev) {
       }).join('');
       openModal('تعديل سطر — ' + he.order.no,
         '<div class="entry-grid">' +
+          '<label class="fld wide"><span>الصنف (مش بيتغيّر)</span><input readonly style="background:#f2efe9;color:#6b6560" value="' +
+            esc((le.itemName || '') + (le.itemCode ? ' · كود ' + le.itemCode : '') + (le.sym ? ' · رمز ' + le.sym : '')) + '"></label>' +
           '<label class="fld"><span>الكمية</span><input id="ed-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(le.qty) + '"></label>' +
           '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>' +
           '<label class="fld wide"><span>المصمم</span><select id="ed-designer">' + designerOptions(le.designer) + '</select></label>' +
@@ -4332,17 +4334,40 @@ function handleAct(act, el, ev) {
       if (!isManager()) { toast('حذف السطر للمدير بس'); return; }
       var hdd = findDraftLine(id);
       if (hdd) {
-        openModal('حذف سطر',
-          '<div class="hint">هتشيل «' + esc(hdd.line.itemName || '') + '» من الطلبية اللي بتكتبها.</div>',
-          '<button class="btn danger" data-act="draft-del-yes" data-id="' + hdd.line.id + '">احذف</button>' +
-          '<button class="btn" data-act="modal-close">إلغاء</button>');
-        return;
+        var nmd = hdd.line.itemName || '';
+        draft.lines.splice(hdd.idx, 1);
+        saveDraft(); render();
+        toast('اتشال «' + nmd + '»' + (draft.lines.length ? '' : ' — الطلبية بقت من غير سطور'));
+        break;
       }
       var hd = findLine(id); if (!hd) { toast('السطر مش موجود'); return; }
-      openModal('حذف سطر',
-        '<div class="hint">هتشيل «' + esc(hd.line.itemName) + '» من طلبية ' + hd.order.no + ' خالص — من الإجمالي ومن طوابير المراحل.</div>',
-        '<button class="btn danger" data-act="line-del-yes" data-id="' + hd.line.id + '">احذف</button>' +
-        '<button class="btn" data-act="modal-close">إلغاء</button>');
+      var arrd = hd.order.lines, ixd = arrd.indexOf(hd.line);
+      if (ixd >= 0) arrd.splice(ixd, 1);
+      var nmLine = hd.line.itemName;
+      if (!arrd.length) {
+        var paidOn = num(hd.order.deposit);
+        if (paidOn > 0) {
+          hd.order.lines = []; hd.order.noLines = true;
+          audit(hd.order, 'حذف سطر: ' + nmLine + ' — الطلبية عليها مدفوع ' + money(paidOn) + ' فمش بتتشال');
+          save(); render();
+          toast('عليها مدفوع ' + money(paidOn) + ' — سيبتها بصفر سطور');
+          break;
+        }
+        hd.order.lines = []; hd.order.noLines = true;
+        audit(hd.order, 'اتشالت الطلبية: مفيش سطور');
+        db.deletedOrders = db.deletedOrders || [];
+        db.deletedOrders.push({ no: hd.order.no, id: hd.order.id, at: Date.now(), by: userName(), events: hd.order.events || [] });
+        if (db.deletedOrders.length > 500) db.deletedOrders = db.deletedOrders.slice(-500);
+        db.notifications = db.notifications || [];
+        db.notifications.unshift({ id: uid('n-'), at: Date.now(), text: 'اتشالت طلبية ' + hd.order.no + ' — مفيش سطور', to: userName(), read: false, link: '#/movement' });
+        if (db.notifications.length > 300) db.notifications.length = 300;
+        var oi2 = db.orders.indexOf(hd.order);
+        if (oi2 >= 0) db.orders.splice(oi2, 1);
+        save(); render(); toast('اتشالت الطلبية ' + hd.order.no + ' — مفيش سطور');
+        break;
+      }
+      audit(hd.order, 'حذف سطر: ' + nmLine);
+      save(); render(); toast('اتشال «' + nmLine + '»');
       break;
     }
     case 'draft-del-yes': {
