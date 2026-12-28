@@ -900,7 +900,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-28-3280';
+var BUILD_STAMP = 'v2026-12-28-3290';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2562,7 +2562,8 @@ function boxQueue(stage) {
     if ((l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
     if (!lineHasQueue(x)) return false;
-    return stageReady(l, stage);
+    /* الصندوق بيعرض اللي واقف على المرحلة دي في طابور الميزان دلوقتي بس */
+    return linePending(l).indexOf(stage) >= 0;
   }).sort(function (a, b) {
     var ra = a.order.rush ? 1 : 0, rb = b.order.rush ? 1 : 0;
     if (ra !== rb) return rb - ra;
@@ -2713,7 +2714,8 @@ function viewBox(key) {
     if ((l.plan || []).indexOf(b.stage) < 0) return false;
     if (lineTicked(l, b.stage)) return false;
     if (!matchesView(l)) return false;
-    return !stageReady(l, b.stage);
+    if (!lineHasQueue(x)) return false;
+    return linePending(l).indexOf(b.stage) < 0;
   }).length;
   var owner = db.settings.stageOwner[b.stage] || '';
   var cards = q.map(function (x) {
