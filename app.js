@@ -944,7 +944,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-29-3780';
+var BUILD_STAMP = 'v2026-12-29-3790';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -3952,7 +3952,7 @@ function viewSettings() {
       '<div class="flex"><button class="btn primary" data-act="export-all-csv">تصدير كل حاجة Excel</button>' +
       '<button class="btn" data-act="backup-export">تنزيل نسخة كاملة (JSON)</button>' +
       '<button class="btn" data-act="backup-import">استرجاع من ملف</button>' +
-      '<button class="btn gold" data-act="restore-server">استرجاع آخر نسخة من السيرفر</button>' +
+      '<button class="btn gold" data-act="restore-server">استرجاع من السيرفر</button>' +
       '<input type="file" id="backup-file" accept="application/json" style="display:none"></div>' +
       '<div class="hint" style="margin-top:8px">' + (db.settings.lastBackup
         ? 'آخر نسخة: ' + dmyhm(db.settings.lastBackup)
@@ -5845,13 +5845,40 @@ function handleAct(act, el, ev) {
     case 'backup-import': { var f = document.getElementById('backup-file'); if (f) f.click(); break; }
     case 'restore-server': {
       if (!isManager()) { toast('للمدير بس'); return; }
-      api('backup.get').then(function (r) {
-        if (!r || !r.ok || !r.db) { toast((r && r.error) || 'مفيش نسخة على السيرفر'); return; }
-        var n = (r.db.orders || []).length, cu = (r.db.customers || []).length;
-        if (!confirm('استرجاع نسخة السيرفر (' + dmyhm(new Date(r.at).getTime()) + ')\n' + n + ' طلبية و' + cu + ' عميل\nهيستبدل البيانات الحالية. نكمل؟')) return;
-        db = migrate(r.db); save(); render();
-        toast('اترجعت نسخة ' + dmyhm(new Date(r.at).getTime()));
-      }).catch(function () { toast('مش عارف أجيب النسخة'); });
+      api('backup.restore', { confirm: 'yes', dry: 1 }).then(function (r) {
+        if (!r || !r.ok) { toast((r && r.error) || 'مفيش نسخة على السيرفر'); return; }
+        var when = r.at ? dmyhm(new Date(r.at).getTime()) : '—';
+        function cmpRow(label, cur, bk) {
+          var d = num(bk) - num(cur);
+          var sign = d === 0 ? '=' : (d > 0 ? '+' + money(d) : money(d));
+          return '<div class="srow"><span class="srow-name">' + label +
+            '<i>الحالي ' + money(cur) + ' · النسخة ' + money(bk) + '</i></span>' +
+            '<span class="srow-n">' + sign + '</span></div>';
+        }
+        openModal('استرجاع من السيرفر — مقارنة',
+          '<div class="hint" style="margin-bottom:8px">النسخة اللي على السيرفر بتاريخ <b>' + esc(when) + '</b></div>' +
+          '<div class="stage-list">' +
+            cmpRow('الطلبيات', r.currentOrders, r.backupOrders) +
+            cmpRow('العملاء', r.currentCustomers, r.backupCustomers) +
+          '</div>' +
+          '<div class="note red" style="margin-top:10px">الاسترجاع هيستبدل البيانات الحالية بالنسخة دي. قبلها السيرفر بياخد نسخة أمان من الوضع الحالي تلقائيًا.</div>',
+          '<button class="btn danger" data-act="restore-server-go">استرجع النسخة</button>' +
+          '<button class="btn" data-act="modal-close">إلغاء</button>');
+      }).catch(function () { toast('مش عارف أجيب النسخة — اتأكد من النت'); });
+      break;
+    }
+    case 'restore-server-go': {
+      if (!isManager()) { toast('للمدير بس'); return; }
+      api('backup.restore', { confirm: 'yes' }).then(function (r) {
+        if (!r || !r.ok) {
+          closeModal();
+          toast((r && r.error) || 'الاسترجاع فشل — البيانات زي ما هي');
+          return;
+        }
+        closeModal();
+        toast('اترجعت نسخة ' + (r.at ? dmyhm(new Date(r.at).getTime()) : '') + ' · نسخة الأمان: ' + (r.safety || '—'));
+        pullNow(function () { render(); });
+      }).catch(function () { closeModal(); toast('الاسترجاع فشل — اتأكد من النت وجرّب تاني'); });
       break;
     }
     case 'reset-all':
