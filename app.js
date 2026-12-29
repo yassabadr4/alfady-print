@@ -674,11 +674,15 @@ function openLines() { return orderLines().filter(function (x) { return !x.line.
    عشان كده مابيدخلش في عدّادات المراحل ولا في الطوابير. */
 function lineHasQueue(x) {
   var l = x.line;
+  if (l.ns) return false;   /* لسه ما بدأتش — مش في أي طابور ومش في عدّاد */
   if (l.curStages !== undefined) return (l.curStages || []).length > 0;
   if (l.pending !== undefined) return (l.pending || []).length > 0;
   return String((x.order && x.order.id) || '').indexOf('o-imp-') !== 0;
 }
 function openLinesQueued() { return openLinesView().filter(lineHasQueue); }
+/* سطور الميزان اللي لسه ما بدأتش (ns) — بره كل الطوابير والعدّادات */
+function nsLines() { return openLines().filter(function (x) { return !!x.line.ns; }); }
+function nsCount() { return nsLines().length; }
 /* كل سطر شايل مجموعة مراحل من خطة الصنف، وكل مرحلة تتعلّم لما تخلص.
    مفيش ترتيب إلزامي: أي مرحلة تتسجل في أي وقت، واللي بعدها = أول مرحلة لسه متعلمتش. */
 /* مراحل بترجع في الخطة بس مش شرط إنها تتعلّم عشان السطر يخلص */
@@ -767,6 +771,7 @@ function lineStageList(l) {
 }
 function nextStageOf(l) { var o = lineOpenStages(l); return o.length > 1 ? o[1] : null; }
 function tickStage(l, key) {
+  if (l.ns) { try { delete l.ns; } catch (e0) { l.ns = false; } }   /* بدأ الشغل — خرج من «لسه ما بدأتش» */
   if (!l.doneStages) l.doneStages = [];
   if (l.doneStages.indexOf(key) < 0) l.doneStages.push(key);
   /* الشغل الحقيقي بيشيل المرحلة من طابور الميزان */
@@ -892,7 +897,8 @@ var SCREEN_ROLES = {
   board: [], reports: [], movement: [], docs: ['print'],
   done: ['deliver'], custdel: ['deliver'], daysum: [], printrep: [], machrep: [], itemrep: [],
   close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
-  cash: ['deliver'], paid: ['deliver'], printfollow: ['print']
+  cash: ['deliver'], paid: ['deliver'], printfollow: ['print'],
+  notstarted: ['code']
 };
 var STAGE_ROLE = {
   design: 'designer', print: 'print', press: 'press', cut: 'cut',
@@ -938,7 +944,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-29-3770';
+var BUILD_STAMP = 'v2026-12-29-3780';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1667,6 +1673,7 @@ function render() {
     case 'order': body = viewOrder(route.id); break;
     case 'print': body = viewPrint(route.id); break;
     case 'stages': body = viewStages(); break;
+    case 'notstarted': body = viewNotStarted(); break;
     case 'stage': body = viewStage(route.id); break;
     case 'board': body = viewBoard(); break;
     case 'reports': body = viewReports(); break;
@@ -2368,6 +2375,44 @@ function viewOrder(id) {
 }
 
 /* -------------------------------- المراحل -------------------------------- */
+function nsRowHTML() {
+  if (!(isManager() || hasPerm('code'))) return '';
+  var n = nsCount();
+  return '<a class="srow' + (n ? '' : ' idle') + '" href="#/notstarted">' +
+    '<span class="srow-name">لسه ما بدأتش<i>الميزان لسه محطهمش في أي طابور</i></span>' +
+    '<span class="srow-n">' + n + '</span><span class="srow-go">›</span></a>';
+}
+function viewNotStarted() {
+  var list = nsLines().sort(function (a, b) { return (b.order.no || 0) - (a.order.no || 0); });
+  var rows = list.slice(0, 300).map(function (x) {
+    var l = x.line, o = x.order, c = cust(o.customerId);
+    var planTxt = (l.plan || []).map(stageName).join(' › ');
+    return '<div class="qcard' + (o.rush ? ' rush' : '') + '">' +
+      '<div class="qhead">' +
+        '<div class="qqty">' + money(l.qty) + '</div>' +
+        '<div class="qmain">' +
+          '<b>' + esc(l.itemName) + '</b>' +
+          '<i>' + (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
+          '<i class="planline">' + esc(planTxt || '—') + '</i>' +
+        '</div>' +
+      '</div>' +
+      (l.desc ? '<div class="qdesc">' + esc(l.desc) + '</div>' : '') +
+      '<div class="qmeta">' +
+        '<span>المصمم: ' + esc(l.designer || '—') + '</span>' +
+        '<span>التاريخ: ' + esc(dmy(o.date)) + '</span>' +
+      '</div>' +
+      '<div class="qacts">' +
+        '<button class="btn primary" data-act="line-record" data-id="' + l.id + '">ابدأ الشغل</button>' +
+        '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+  return '<div class="page-head"><div><h1>لسه ما بدأتش</h1>' +
+      '<div class="sub">' + list.length + ' سطر · الميزان لسه محطهمش في أي طابور — أول ما تسجّل مرحلة يخرج من هنا ويدخل طابوره</div></div>' +
+      '<div class="grow"></div><a class="btn sm" href="#/stages">كل المراحل</a></div>' +
+    (rows ? '<div class="qlist">' + rows + '</div>' : '<div class="card"><div class="card-body empty">مفيش سطور لسه ما بدأتش</div></div>') +
+    (list.length > 300 ? '<div class="hint" style="margin-top:10px">معروض أول 300 من ' + list.length + '</div>' : '');
+}
 function viewStages() {
   var counts = stageCounts();
   var rows = activeStages().map(function (s) {
@@ -2379,7 +2424,7 @@ function viewStages() {
   }).join('');
   return '<div class="page-head"><div><h1>المراحل</h1>' +
       '<div class="sub">كل قسم بيشوف اللي واقف عنده، وأول ما يخلص يروح لوحده للي بعده</div></div></div>' +
-    '<div class="stage-list">' + rows + '</div>';
+    '<div class="stage-list">' + rows + nsRowHTML() + '</div>';
 }
 
 function stageQueue(key) {
