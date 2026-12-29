@@ -830,6 +830,8 @@ function currentAccount() {
 }
 function myRole() { var a = currentAccount(); return a ? a.role : ''; }
 function isManager() { return myRole() === 'manager'; }
+/* الأسعار والكميات: مدير + استقبال بس (زي ما السيرفر بيرفض غيرهم) */
+function canPrice() { return isManager() || hasPerm('code'); }
 /* القايمة النهائية من صاحب الشغل — ثابتة، مش بتتولد من المراحل */
 var BASE_ROLES = [
   ['designer', 'مصمم'],
@@ -944,7 +946,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-29-3790';
+var BUILD_STAMP = 'v2026-12-29-3800';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2129,7 +2131,9 @@ function lineFormHTML() {
         '<label class="fld"><span>مكان الكبس</span><select id="q-pressplace">' + pressPlaceOptions('') + '</select></label>' +
         '<label class="fld"><span>المصمم</span><select id="q-designer">' + designerOptions(viewAs() !== 'all' ? viewAs() : userName()) + '</select></label>' +
         '<label class="fld"><span>الكمية</span><input id="q-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="0" data-act="q-qty"></label>' +
-        '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>' +
+        (canPrice()
+          ? '<label class="fld"><span>السعر / وحدة</span><input id="q-price" type="number" step="any" min="0" inputmode="decimal" placeholder="السعر" data-act="q-price"></label>'
+          : '<div class="fld"><span>السعر / وحدة</span><div class="hint" style="padding:6px 0">بيتحدد من الاستقبال أو المدير</div></div>') +
       '</div>' +
       '<details class="fold sqfold"><summary>كمية كل مرحلة (اختياري)</summary>' +
         '<div class="stage-qty" style="padding:8px 2px 2px">' + planStages().map(function (st) {
@@ -5024,7 +5028,9 @@ function handleAct(act, el, ev) {
           '<label class="fld wide"><span>الصنف (مش بيتغيّر)</span><input readonly style="background:#f2efe9;color:#6b6560" value="' +
             esc((le.itemName || '') + (le.itemCode ? ' · كود ' + le.itemCode : '') + (le.sym ? ' · رمز ' + le.sym : '')) + '"></label>' +
           '<label class="fld"><span>الكمية</span><input id="ed-qty" type="number" step="any" min="0" inputmode="decimal" value="' + esc(le.qty) + '"></label>' +
-          '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>' +
+          (canPrice()
+            ? '<label class="fld"><span>السعر</span><input id="ed-price" type="number" step="any" min="0" inputmode="decimal" value="' + (le.price == null ? '' : esc(le.price)) + '" placeholder="بدون سعر"></label>'
+            : '') +
           '<label class="fld wide"><span>المصمم</span><select id="ed-designer">' + designerOptions(le.designer) + '</select></label>' +
           '<label class="fld wide"><span>ملاحظات</span><input id="ed-note" value="' + esc(le.note || '') + '"></label>' +
           '<label class="fld"><span>كود قديم</span><input id="ed-oldcode" dir="ltr" value="' + esc(le.oldCode || '') + '"></label>' +
