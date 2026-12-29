@@ -946,7 +946,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-29-3800';
+var BUILD_STAMP = 'v2026-12-29-3810';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4264,14 +4264,17 @@ function qtyModal(lineId) {
   var l = hit.line, o = hit.order;
   var st = currentStage(l) || (l.plan && l.plan[l.stageIdx]) || '';
   var rec = (l.qtyLog || {})[st] || {};
+  var ro = !canPrice();   /* الكميات: مدير + استقبال بس — غيرهم يشوف من غير تعديل */
+  var dis = ro ? ' readonly style="background:#f2efe9;color:#6b6560"' : '';
   openModal('الكمية الفعلية — ' + (STAGE[st] ? STAGE[st].name : ''),
     '<div class="note">المطلوب: <b>' + money(l.qty) + '</b> · الصنف: ' + esc(l.itemName || '') + ' · طلبية ' + o.no + '</div>' +
     '<div class="entry-grid">' +
-      '<label class="fld"><span>المُنتج فعليًا</span><input id="qa-made" type="number" step="any" min="0" inputmode="decimal" value="' + (rec.made != null ? rec.made : num(l.qty)) + '"></label>' +
-      '<label class="fld"><span>الصالح</span><input id="qa-good" type="number" step="any" min="0" inputmode="decimal" value="' + (rec.good != null ? rec.good : num(l.qty)) + '"></label>' +
-      '<label class="fld wide"><span>سبب الهالك</span><input id="qa-note" value="' + esc(rec.note || '') + '" placeholder="مثال: عيب بودرة / فوم"></label>' +
-    '</div>',
-    '<button class="btn primary" data-act="qty-save" data-id="' + l.id + '">حفظ الكمية</button>');
+      '<label class="fld"><span>المُنتج فعليًا</span><input id="qa-made" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.made != null ? rec.made : num(l.qty)) + '"></label>' +
+      '<label class="fld"><span>الصالح</span><input id="qa-good" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.good != null ? rec.good : num(l.qty)) + '"></label>' +
+      '<label class="fld wide"><span>سبب الهالك</span><input id="qa-note"' + dis + ' value="' + esc(rec.note || '') + '" placeholder="مثال: عيب بودرة / فوم"></label>' +
+    '</div>' +
+    (ro ? '<div class="hint" style="margin-top:8px">تسجيل الكميات للاستقبال أو المدير — انت بتشوفها بس.</div>' : ''),
+    ro ? '' : '<button class="btn primary" data-act="qty-save" data-id="' + l.id + '">حفظ الكمية</button>');
 }
 
 function paymentsModal(id) {
