@@ -832,6 +832,20 @@ function myRole() { var a = currentAccount(); return a ? a.role : ''; }
 function isManager() { return myRole() === 'manager'; }
 /* الأسعار والكميات: مدير + استقبال بس (زي ما السيرفر بيرفض غيرهم) */
 function canPrice() { return isManager() || hasPerm('code'); }
+/* المراحل اللي السطر واقف عليها وانت صاحبها (زي stageOwner_ في السيرفر) */
+function ownedStages(l) {
+  if (!l) return [];
+  var cur = lineStageList(l);
+  if (!cur.length) { var c = currentStage(l); if (c) cur = [c]; }
+  var rs = myPerms(), out = [];
+  cur.forEach(function (st) {
+    var need = STAGE_ROLE[st];
+    if (need && rs.indexOf(need) >= 0 && out.indexOf(st) < 0) out.push(st);
+  });
+  return out;
+}
+/* صاحب المرحلة بيسجل كمية مرحلته؛ الاستقبال والمدير بيسجلوا أي مرحلة */
+function ownsStage(l) { return canPrice() || ownedStages(l).length > 0; }
 /* القايمة النهائية من صاحب الشغل — ثابتة، مش بتتولد من المراحل */
 var BASE_ROLES = [
   ['designer', 'مصمم'],
@@ -946,7 +960,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-29-3810';
+var BUILD_STAMP = 'v2026-12-31-3820';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4263,8 +4277,10 @@ function qtyModal(lineId) {
   var hit = findLine(lineId); if (!hit) return;
   var l = hit.line, o = hit.order;
   var st = currentStage(l) || (l.plan && l.plan[l.stageIdx]) || '';
+  var ownSt = ownedStages(l);
+  if (ownSt.length && ownSt.indexOf(st) < 0) st = ownSt[0];   /* لو بيسجل مرحلته هو مش مرحلة تانية */
   var rec = (l.qtyLog || {})[st] || {};
-  var ro = !canPrice();   /* الكميات: مدير + استقبال بس — غيرهم يشوف من غير تعديل */
+  var ro = !canPrice() && !ownSt.length;   /* صاحب المرحلة + الاستقبال + المدير بس */
   var dis = ro ? ' readonly style="background:#f2efe9;color:#6b6560"' : '';
   openModal('الكمية الفعلية — ' + (STAGE[st] ? STAGE[st].name : ''),
     '<div class="note">المطلوب: <b>' + money(l.qty) + '</b> · الصنف: ' + esc(l.itemName || '') + ' · طلبية ' + o.no + '</div>' +
@@ -4273,7 +4289,7 @@ function qtyModal(lineId) {
       '<label class="fld"><span>الصالح</span><input id="qa-good" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.good != null ? rec.good : num(l.qty)) + '"></label>' +
       '<label class="fld wide"><span>سبب الهالك</span><input id="qa-note"' + dis + ' value="' + esc(rec.note || '') + '" placeholder="مثال: عيب بودرة / فوم"></label>' +
     '</div>' +
-    (ro ? '<div class="hint" style="margin-top:8px">تسجيل الكميات للاستقبال أو المدير — انت بتشوفها بس.</div>' : ''),
+    (ro ? '<div class="hint" style="margin-top:8px">تسجيل الكميات لصاحب المرحلة أو الاستقبال أو المدير — انت بتشوفها بس.</div>' : ''),
     ro ? '' : '<button class="btn primary" data-act="qty-save" data-id="' + l.id + '">حفظ الكمية</button>');
 }
 
@@ -5230,7 +5246,9 @@ function handleAct(act, el, ev) {
     case 'qty-save': {
       var hq = findLine(id); if (!hq) return;
       var lq = hq.line, oq = hq.order;
-      var stq = currentStage(lq) || (lq.plan && lq.plan[lq.stageIdx]) || '';
+      if (!ownsStage(lq)) { toast('تسجيل الكميات لصاحب المرحلة أو الاستقبال أو المدير'); return; }
+      var ownQ = ownedStages(lq);
+      var stq = ownQ.length ? ownQ[0] : (currentStage(lq) || (lq.plan && lq.plan[lq.stageIdx]) || '');
       var made = num(val('qa-made')), good = num(val('qa-good'));
       if (good > made) { toast('الصالح أكبر من المُنتج — راجع الأرقام'); return; }
       lq.qtyLog = lq.qtyLog || {};
