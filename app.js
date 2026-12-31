@@ -681,7 +681,7 @@ function lineHasQueue(x) {
 }
 function openLinesQueued() { return openLinesView().filter(lineHasQueue); }
 /* سطور الميزان اللي لسه ما بدأتش (ns) — بره كل الطوابير والعدّادات */
-function nsLines() { return openLines().filter(function (x) { return !!x.line.ns; }); }
+function nsLines() { return openLines().filter(function (x) { return !!x.line.ns && matchesView(x.line); }); }
 function nsCount() { return nsLines().length; }
 /* كل سطر شايل مجموعة مراحل من خطة الصنف، وكل مرحلة تتعلّم لما تخلص.
    مفيش ترتيب إلزامي: أي مرحلة تتسجل في أي وقت، واللي بعدها = أول مرحلة لسه متعلمتش. */
@@ -788,6 +788,7 @@ function stageCounts() {
   var c = {};
   STAGES.forEach(function (s) { c[s.key] = 0; });
   openLines().filter(lineHasQueue).forEach(function (x) {
+    if (!matchesView(x.line)) return;   /* الفلتر: مصمم مختار = سطوره بس */
     var k = currentStage(x.line);
     if (!k) return;
     if (c[k] === undefined) c[k] = 0;
@@ -960,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-31-3820';
+var BUILD_STAMP = 'v2026-12-31-3840';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -981,6 +982,10 @@ function lineMine(l) {
   if (perms.indexOf('designer') >= 0 && (l.designer || '') === userName()) return true;
   var stages = myStageKeys();
   return stages.length > 0 && !l.done && stages.indexOf(currentStage(l)) >= 0;
+}
+function viewTag() {
+  var v = viewAs();
+  return v && v !== 'all' ? ' · بتشوف شغل <b>' + esc(v) + '</b> بس' : '';
 }
 function matchesView(l) {
   var v = viewAs();
@@ -1194,6 +1199,39 @@ function waLink(o, customText) {
 var pushTimer = null;
 var pushErr = '';
 function syncNote(msg) { var el = document.getElementById('sync-status'); if (el) el.textContent = msg; }
+/* ------------------- حارس النسخة القديمة (بعد حادثة 31/12) -------------------
+   أي حفظ كامل بيتوقف لو النسخة اللي على الجهاز ناقصة، عشان مايمسحش شهور على السيرفر. */
+var STALE_KEY = 'alfady.serverTotal';
+function serverTotal() {
+  var t = 0;
+  try { t = num(localStorage.getItem(STALE_KEY)); } catch (e) { t = 0; }
+  if (!t && db) t = num(db.serverTotal);
+  return t > 0 ? t : 0;
+}
+function setServerTotal(n) {
+  var t = num(n);
+  if (t > 0) { if (db) db.serverTotal = t; try { localStorage.setItem(STALE_KEY, String(t)); } catch (e) {} }
+}
+function dbOrdersN() { return (db && db.orders) ? db.orders.length : 0; }
+/* نسخة ناقصة = أقل من نص اللي على السيرفر، أو تحميل باقي الشهور فشل */
+function staleCopy() {
+  var t = serverTotal(), have = dbOrdersN();
+  if (db && db._partial && db._partial.failed) return true;
+  return t > 0 && have > 0 && have < t * 0.5;
+}
+/* الحفظ الكامل ممنوع إلا لو النسخة كاملة ومطابقة للسيرفر */
+function fullSaveBlocked() {
+  if (staleCopy()) return true;
+  if (db && db._partial) return true;
+  var t = serverTotal(), have = dbOrdersN();
+  return t > 0 && have > 0 && have < t * 0.9;
+}
+function staleBarHTML() {
+  if (!staleCopy()) return '';
+  return '<div class="stale-bar"><b>النسخة عندك قديمة — اعمل تحديث</b>' +
+    '<span>على السيرفر ' + money(serverTotal()) + ' طلبية · عندك ' + money(dbOrdersN()) + ' — الحفظ متوقف لحد ما تحدّث</span>' +
+    '<button class="btn sm" data-act="hard-refresh">تحديث دلوقتي</button></div>';
+}
 var syncSnap = null;
 var lastPushBytes = 0;
 function basePartsOf(d) {
@@ -1257,7 +1295,12 @@ function loadCustomers(cb) {
   }).catch(function () { custLoading = false; });
 }
 function fullSave() {
-  if (db && db._partial) return;
+  if (fullSaveBlocked()) {
+    syncNote('الحفظ متوقف — النسخة عندك قديمة، اعمل تحديث');
+    try { toast('النسخة عندك قديمة — اعمل تحديث'); } catch (e) {}
+    render();
+    return;
+  }
   api('save', { db: db }).then(function (r) {
     if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ كله · ' + new Date().toLocaleTimeString('ar-EG')); }
     else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
@@ -1265,6 +1308,7 @@ function fullSave() {
 }
 function pushNow() {
   if (!dataReady) return;
+  if (staleCopy()) { syncNote('الحفظ متوقف — النسخة عندك قديمة، اعمل تحديث'); return; }
   if (db && db._isSeed) return;   /* بيانات تجريبية — مش بتترفع على المتجر أبدًا */
   if (!auth.token) return;
   if (!syncSnap) snapSet();
@@ -1345,7 +1389,12 @@ function loadRest(cb) {
   var before = '';
   (function step() {
     api('ordersChunk', { before: before }).then(function (r) {
-      if (!r || !r.ok) { restLoading = false; db._partial = null; render(); if (cb) cb(); return; }
+      if (!r || !r.ok) {
+        restLoading = false;
+        if (!db._partial) db._partial = {};
+        db._partial.failed = 1;   /* ما نمسحش العلامة — النسخة ناقصة والحفظ لازم يتوقف */
+        render(); if (cb) cb(); return;
+      }
       mergeOrders(r.orders || []);
       if (db._partial) db._partial.loaded = (db.orders || []).length;
       before = r.ym || '';
@@ -1356,7 +1405,12 @@ function loadRest(cb) {
       snapSet();
       render();
       if (cb) cb();
-    }).catch(function () { restLoading = false; db._partial = null; render(); if (cb) cb(); });
+    }).catch(function () {
+      restLoading = false;
+      if (!db._partial) db._partial = {};
+      db._partial.failed = 1;
+      render(); if (cb) cb();
+    });
   })();
 }
 function pullNow(then) {
@@ -1364,6 +1418,7 @@ function pullNow(then) {
   api('pullHot', { hot: 1 }).then(function (res) {
     if (res && res.ok && res.db && res.db.orders) {
       adoptServerDb(res.db);
+      setServerTotal(res.totalOrders || 0);
       db._partial = { total: res.totalOrders || 0, loaded: (db.orders || []).length };
       if (db._custLite) loadCustomers();
       render();
@@ -1576,6 +1631,7 @@ function navHTML() {
   var un = unreadCount();
   var crumb = sideCrumb();
   return sideHTML() +
+    staleBarHTML() +
     '<header class="topbar">' +
       '<div class="topbar-row">' +
         '<button class="icon-btn menu-btn" data-act="menu-open" aria-label="القائمة" title="القائمة">' +
@@ -2441,7 +2497,7 @@ function viewStages() {
       '<span class="srow-n">' + n + '</span><span class="srow-go">›</span></a>';
   }).join('');
   return '<div class="page-head"><div><h1>المراحل</h1>' +
-      '<div class="sub">كل قسم بيشوف اللي واقف عنده، وأول ما يخلص يروح لوحده للي بعده</div></div></div>' +
+      '<div class="sub">كل قسم بيشوف اللي واقف عنده، وأول ما يخلص يروح لوحده للي بعده' + viewTag() + '</div></div></div>' +
     '<div class="stage-list">' + rows + nsRowHTML() + '</div>';
 }
 
@@ -2450,6 +2506,7 @@ function stageQueue(key) {
     var l = x.line;
     if (l.done || x.order.stopped) return false;
     if (!lineHasQueue(x)) return false;
+    if (!matchesView(l)) return false;   /* مصمم مختار = سطوره بس */
     /* كل سطور المرحلة، والمرحلة بتعرض بس اللي «دلوقتي» واقف عندها */
     return currentStage(l) === key;
   }).sort(function (a, b) {
@@ -2518,7 +2575,7 @@ function viewStage(key) {
     return linePending(l).indexOf(key) < 0;
   }).length;
   return '<div class="page-head"><div><h1>' + esc(s.name) + '</h1>' +
-      '<div class="sub">' + qAll.length + ' سطر مستني' + (comingN ? ' · وفيه ' + comingN + ' لسه مستنيين مراحل قبلها' : '') + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
+      '<div class="sub">' + qAll.length + ' سطر مستني' + viewTag() + (comingN ? ' · وفيه ' + comingN + ' لسه مستنيين مراحل قبلها' : '') + (owner ? ' · المسؤول: ' + esc(owner) : '') + '</div></div>' +
       '<div class="grow"></div><button class="btn sm" data-act="export-stage" data-sub="' + key + '">تصدير الطابور</button>' +
       '<a class="btn sm" href="#/done/' + key + '">منفذه</a>' +
       '<a class="btn sm" href="#/stages">كل المراحل</a></div>' +
@@ -2908,6 +2965,7 @@ function boxQueue(stage) {
     if (l.curStages === undefined && (l.plan || []).indexOf(stage) < 0) return false;
     if (lineTicked(l, stage)) return false;
     if (!lineHasQueue(x)) return false;
+    if (!matchesView(l)) return false;   /* مصمم مختار = سطوره بس */
     /* الصندوق بيعرض اللي «دلوقتي» واقف على المرحلة دي */
     return currentStage(l) === stage;
   }).sort(function (a, b) {
@@ -5594,11 +5652,17 @@ function handleAct(act, el, ev) {
         } else if (r.user.roles && r.user.roles.length && !(tEnt.roles && tEnt.roles.length)) {
           tEnt.roles = r.user.roles.slice();
         }
-        if (r.db && r.db.orders) { adoptServerDb(r.db); db._partial = { total: r.totalOrders || 0, loaded: (db.orders || []).length }; dataReady = true; dataLoading = false; dataFailed = false; }
+        if (r.db && r.db.orders) { adoptServerDb(r.db); setServerTotal(r.totalOrders || 0); db._partial = { total: r.totalOrders || 0, loaded: (db.orders || []).length }; dataReady = true; dataLoading = false; dataFailed = false; }
         else { dataFailed = true; dataLoading = false; render(); return; }
         if (db._custLite) loadCustomers();
         go('#/home'); render(); loadRest(); toast('أهلاً ' + r.user.name);
       }).catch(function (e) { authBusy = false; dataReady = true; dataLoading = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
+      break;
+    }
+    case 'hard-refresh': {
+      try { localStorage.clear(); } catch (e) {}
+      try { indexedDB.deleteDatabase('alfady'); } catch (e) {}
+      try { location.reload(true); } catch (e) {}
       break;
     }
     case 'show-setup': captureAuthForm(); authShowSetup = true; loginErr = ''; render(); break;
@@ -6252,7 +6316,7 @@ function boot() {
   /* لو localStorage فشل (الميجا خلصت) بنجيب النسخة من IndexedDB */
   else {
     idbGet('db', function (cached) {
-      if (cached && cached.orders && cached.orders.length && !cached._isSeed) { adoptServerDb(cached); try { delete db._partial; } catch (e0) {} showCachedView(); }
+      if (cached && cached.orders && cached.orders.length && !cached._isSeed) { adoptServerDb(cached); showCachedView(); }
     });
   }
   /* لو فيه نسخة محفوظة حديثة جدًا مش محتاجين ننزّل 3 ميجا تاني */
@@ -6283,6 +6347,7 @@ function pullSession(tries) {
       var wasCached = cachedView;
       if (res.db && res.db.orders) {
         adoptServerDb(res.db);
+        setServerTotal(res.totalOrders || 0);
         db._partial = { total: res.totalOrders || 0, loaded: (db.orders || []).length };
       }
       else { pushNow(); }
@@ -6362,6 +6427,7 @@ function doneRows() {
   var out = [];
   var keys = doneF.stage === 'all' ? activeStages().map(function (st) { return st.key; }) : [doneF.stage];
   orderLines().forEach(function (x) {
+    if (!matchesView(x.line)) return;
     keys.forEach(function (k) {
       var d = lineStageDone(x, k);
       if (!d) return;
