@@ -962,7 +962,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3930';
+var BUILD_STAMP = 'v2027-01-01-3940';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1499,7 +1499,7 @@ var TABS = [
   ['#/orders', 'الطلبيات', 'orders'],
   ['#/new', 'جديدة', 'new'],
   ['#/stages', 'المراحل', 'stages'],
-  ['#/cash', 'الخزنة', 'cash']
+  ['#/treasury', 'الخزنة', 'treasury']   /* TREASURY */
 ];
 var DATA_TABS = [
   ['#/customers', 'العملاء', 'customers'],
@@ -1746,7 +1746,8 @@ function tabsForMe() {
     if (role === 'deliver') add('#/waiting', 'انتظار عميل', 'waiting');
   }
   if (!out.length) add('#/home', 'الرئيسية', 'home');
-  return out.slice(0, 4);
+  add('#/treasury', 'الخزنة', 'treasury');   /* TREASURY: الخزنة لكل الموظفين */
+  return out.slice(0, 5);
 }
 function dataTabsHTML() {
   if (!isManager()) return '';   // شريط البيانات (الأصناف/أنواع الشغل/الفريق/الإعدادات/تصدير) للمدير بس
@@ -2737,7 +2738,8 @@ function viewStage(key) {
     }
     return '<div class="page-head"><div><h1>الخزنة</h1>' +
         '<div class="sub">رصيد الوردية والمصاريف اللي خرجت منها</div></div>' +
-        '<div class="grow"></div><a class="btn sm" href="#/expenses">المصاريف</a></div>' + html;
+        '<div class="grow"></div><a class="btn sm" href="#/expenses">المصاريف</a>' +
+      (canSee('cash') ? '<a class="btn sm" href="#/cash">الكاشير</a>' : '') + '</div>' + html;
   }
 
   function tMovementRows(sh) {
