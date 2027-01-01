@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3900';
+var BUILD_STAMP = 'v2027-01-01-3910';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1229,11 +1229,9 @@ function setServerTotal(n) {
 function dbOrdersN() { return (db && db.orders) ? db.orders.length : 0; }
 /* نسخة ناقصة = أقل من نص اللي على السيرفر، أو تحميل باقي الشهور فشل */
 function staleCopy() {
-  /* أثناء تحميل باقي الشهور (بيحمّل) مش «نسخة قديمة» — البانر مايظهرش ولا الحفظ يتقفل */
-  if (db && db._partial && !db._partial.failed) return false;
-  if (db && db._partial && db._partial.failed) return true;
-  var t = serverTotal(), have = dbOrdersN();
-  return t > 0 && have > 0 && have < t * 0.5;
+  /* «ناقصة» = تحميل الشهور القديمة فشل بعد المحاولات. مفيش أي مقارنة بعدد الطلبيات
+     (الجهاز بيشيل الجديد والمفتوح بس، فمقارنته بالعدد الكلي بتخليه يبان ناقص دايمًا). */
+  return !!(db && db._partial && db._partial.failed);
 }
 /* شريط النسخة الجديدة — إشعار بس، مش بيقفل حاجة */
 var newerBuild = '';
@@ -1252,16 +1250,14 @@ function updateBarHTML() {
 }
 /* الحفظ الكامل ممنوع إلا لو النسخة كاملة ومطابقة للسيرفر */
 function fullSaveBlocked() {
-  if (staleCopy()) return true;
-  if (db && db._partial) return true;
-  var t = serverTotal(), have = dbOrdersN();
-  return t > 0 && have > 0 && have < t * 0.9;
+  /* الحفظ الكامل (نسخة المخزن كلها) ممنوع وهو لسه بيحمّل — مسار الحفظ العادي شغال عادي */
+  return !!(db && db._partial);
 }
 function staleBarHTML() {
   if (!staleCopy()) return '';
-  return '<div class="stale-bar"><b>النسخة عندك قديمة — اعمل تحديث</b>' +
-    '<span>على السيرفر ' + money(serverTotal()) + ' طلبية · عندك ' + money(dbOrdersN()) + ' — الحفظ متوقف لحد ما تحدّث</span>' +
-    '<button class="btn sm" data-act="hard-refresh">تحديث دلوقتي</button></div>';
+  return '<div class="stale-bar"><b>الشهور القديمة لسه بتتحمّل</b>' +
+    '<span>شغلك بيسجل عادي — ده تنبيه بس</span>' +
+    '<button class="btn sm" data-act="soft-reload">تحديث</button></div>';
 }
 var syncSnap = null;
 var lastPushBytes = 0;
@@ -1326,12 +1322,7 @@ function loadCustomers(cb) {
   }).catch(function () { custLoading = false; });
 }
 function fullSave() {
-  if (fullSaveBlocked()) {
-    syncNote('الحفظ متوقف — النسخة عندك قديمة، اعمل تحديث');
-    try { toast('النسخة عندك قديمة — اعمل تحديث'); } catch (e) {}
-    render();
-    return;
-  }
+  if (fullSaveBlocked()) { syncNote('بيتم تحديث الشهور القديمة…'); return; }
   api('save', { db: db }).then(function (r) {
     if (r && r.ok) { pushErr = ''; snapSet(); syncNote('محفوظ كله · ' + new Date().toLocaleTimeString('ar-EG')); }
     else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
