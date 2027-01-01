@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3860';
+var BUILD_STAMP = 'v2027-01-01-3870';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2486,7 +2486,7 @@ function viewNotStarted() {
     var planTxt = (l.plan || []).map(stageName).join(' › ');
     return '<div class="qcard' + (o.rush ? ' rush' : '') + '">' +
       '<div class="qhead">' +
-        '<div class="qqty">' + money(l.qty) + '</div>' +
+        '<div class="qqty">' + money(l.qty) + (!qDone && qCan ? '<span class="qdot" title="الكمية لسه ما اتسجلتش"></span>' : '') + '</div>' +
         '<div class="qmain">' +
           '<b>' + esc(l.itemName) + '</b>' +
           '<i>' + (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
@@ -2556,6 +2556,14 @@ function viewStage(key) {
     var hrs = hoursInStage(x);
     var late = hrs > stuckHours(key);
     var age = stageAge(x);
+    var qrec = (l.qtyLog || {})[key] || null;
+    var qDone = !!(qrec && (qrec.made != null || qrec.good != null));
+    var qCan = ownsStage(l);
+    var qBtn = qDone
+      ? '<button class="btn qty-ok" data-act="line-qty" data-id="' + l.id + '">الكمية اتسجلت ✓ ' + money(qrec.made != null ? qrec.made : qrec.good) + (qrec.made != null && qrec.good != null ? ' / ' + money(qrec.good) : '') + '</button>'
+      : (qCan
+          ? '<button class="btn qty-todo" data-act="line-qty" data-id="' + l.id + '">سجّل الكمية</button>'
+          : '<button class="btn" data-act="line-qty" data-id="' + l.id + '">الكمية</button>');
     return '<div class="qcard' + (late ? ' late' : '') + (o.rush ? ' rush' : '') + '">' +
       '<div class="qhead">' +
         '<div class="qqty">' + money(l.qty) + '</div>' +
@@ -2574,11 +2582,12 @@ function viewStage(key) {
         (l.material ? '<span>الخامة: ' + esc(l.material) + '</span>' : '') +
         (l.rawQty ? '<span>خام: ' + esc(l.rawQty) + '</span>' : '') +
         (l.note ? '<span class="qnote">' + esc(l.note) + '</span>' : '') +
+        (!qDone && qCan ? '<span class="qmiss">الكمية مش مسجلة</span>' : '') +
       '</div>' +
       planChips(l) +
       '<div class="qacts">' +
         '<button class="btn primary" data-act="line-record" data-id="' + l.id + '">خلصت ← ' + esc(nextTxt) + '</button>' +
-        '<button class="btn" data-act="line-qty" data-id="' + l.id + '">الكمية</button>' +
+        qBtn +
         '<button class="btn' + (reprintCount(l) ? ' danger' : '') + '" data-act="reprint" data-id="' + l.id + '">إعادة طباعة' + (reprintCount(l) ? ' (' + reprintCount(l) + ')' : '') + '</button>' +
         '<a class="btn" href="#/order/' + o.id + '">الطلبية</a>' +
         (l.stageIdx > 0 ? '<button class="btn" data-act="line-back" data-id="' + l.id + '">رجّع</button>' : '') +
@@ -4363,7 +4372,7 @@ function qtyModal(lineId) {
   var rec = (l.qtyLog || {})[st] || {};
   var ro = !canPrice() && !ownSt.length;   /* صاحب المرحلة + الاستقبال + المدير بس */
   var dis = ro ? ' readonly style="background:#f2efe9;color:#6b6560"' : '';
-  openModal('الكمية الفعلية — ' + (STAGE[st] ? STAGE[st].name : ''),
+  openModal('الكمية الفعلية — سجّل منتج/صالح/هالك · ' + (STAGE[st] ? STAGE[st].name : ''),
     '<div class="note">المطلوب: <b>' + money(l.qty) + '</b> · الصنف: ' + esc(l.itemName || '') + ' · طلبية ' + o.no + '</div>' +
     '<div class="entry-grid">' +
       '<label class="fld"><span>المُنتج فعليًا</span><input id="qa-made" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.made != null ? rec.made : num(l.qty)) + '"></label>' +

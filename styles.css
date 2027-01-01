@@ -920,3 +920,10 @@ table.tbl{min-width:100%}
 .stale-bar b{font-size:13.5px}
 .stale-bar span{color:#8a4038;font-size:12px}
 .stale-bar .btn{margin-inline-start:auto;background:#fff;border:1px solid #f0b3ab;color:#7a1f16}
+
+/* زرار تسجيل الكمية — واضح في كارت السطر */
+.btn.qty-todo{background:#f59e0b;border-color:#d97706;color:#fff;font-weight:700}
+.btn.qty-ok{background:#e8f5e9;border-color:#a5d6a7;color:#1b5e20;font-weight:700}
+.qqty{position:relative}
+.qdot{position:absolute;top:-2px;left:-2px;width:10px;height:10px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.18)}
+.qmiss{color:#b45309;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:2px 8px;font-size:11.5px;font-weight:700}
