@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2026-12-31-3840';
+var BUILD_STAMP = 'v2027-01-01-3850';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1199,6 +1199,20 @@ function waLink(o, customText) {
 var pushTimer = null;
 var pushErr = '';
 function syncNote(msg) { var el = document.getElementById('sync-status'); if (el) el.textContent = msg; }
+/* قياس زمن الفتح: window.__bootT فيه الميلي ثانية لكل خطوة */
+var BOOT_T = { at: Date.now() };
+function bootMark(k) { BOOT_T[k] = Date.now() - BOOT_T.at; try { window.__bootT = BOOT_T; } catch (e) {} }
+/* هل النسخة اللي على الجهاز كاملة؟ (مش ناقصة) */
+function cacheFull() {
+  if (!db || !db.orders || !db.orders.length || db._partial || db._custLite || db._isSeed) return false;
+  var t = serverTotal();
+  return t > 0 ? db.orders.length >= t * 0.9 : true;
+}
+var FULLAT_KEY = 'alfady.fullAt';
+function fullAtGet() { var v = 0; try { v = num(localStorage.getItem(FULLAT_KEY)); } catch (e) { v = 0; } return v; }
+function fullAtSet() { try { localStorage.setItem(FULLAT_KEY, String(Date.now())); } catch (e) {} }
+/* تحديث الشهور القديمة مرة كل 6 ساعات بدل كل فتحة */
+function refreshDue() { var at = fullAtGet(); return !at || (Date.now() - at) > 6 * 3600 * 1000; }
 /* ------------------- حارس النسخة القديمة (بعد حادثة 31/12) -------------------
    أي حفظ كامل بيتوقف لو النسخة اللي على الجهاز ناقصة، عشان مايمسحش شهور على السيرفر. */
 var STALE_KEY = 'alfady.serverTotal';
@@ -1382,8 +1396,9 @@ function mergeOrders(list) {
 }
 /* باقي الطلبيات القديمة بتتحمّل في الخلفية شهر ورا شهر */
 var restLoading = false;
-function loadRest(cb) {
-  if (!db || !db._partial || !auth.token) { if (cb) cb(); return; }
+function loadRest(cb, isRefresh) {
+  if (!isRefresh && (!db || !db._partial || !auth.token)) { if (cb) cb(); return; }
+  if (isRefresh && !auth.token) { if (cb) cb(); return; }
   if (restLoading) return;
   restLoading = true;
   var before = '';
@@ -1391,22 +1406,25 @@ function loadRest(cb) {
     api('ordersChunk', { before: before }).then(function (r) {
       if (!r || !r.ok) {
         restLoading = false;
+        if (isRefresh) { syncNote('تعذر تحديث الشهور القديمة'); if (cb) cb(); return; }
         if (!db._partial) db._partial = {};
         db._partial.failed = 1;   /* ما نمسحش العلامة — النسخة ناقصة والحفظ لازم يتوقف */
         render(); if (cb) cb(); return;
       }
       mergeOrders(r.orders || []);
-      if (db._partial) db._partial.loaded = (db.orders || []).length;
+      if (!isRefresh && db._partial) db._partial.loaded = (db.orders || []).length;
       before = r.ym || '';
       if (r.more && before) { setTimeout(step, 120); return; }
       restLoading = false;
-      db._partial = null;
+      if (!isRefresh) db._partial = null; else fullAtSet();
       try { saveLocal(); idbSet('db', db); } catch (e) {}
       snapSet();
+      bootMark('rest-done');
       render();
       if (cb) cb();
     }).catch(function () {
       restLoading = false;
+      if (isRefresh) { syncNote('تعذر تحديث الشهور القديمة'); if (cb) cb(); return; }
       if (!db._partial) db._partial = {};
       db._partial.failed = 1;
       render(); if (cb) cb();
@@ -6340,6 +6358,9 @@ function renderAfterPull(wasCached) {
   render();
 }
 function pullSession(tries) {
+  var hadFull = cacheFull();
+  var keep = hadFull ? db.orders.slice() : null;
+  bootMark('pull');
   api('pullHot', { hot: 1 }).then(function (res) {
     if (res && res.ok) {
       auth.user = res.user;
@@ -6348,15 +6369,27 @@ function pullSession(tries) {
       if (res.db && res.db.orders) {
         adoptServerDb(res.db);
         setServerTotal(res.totalOrders || 0);
-        db._partial = { total: res.totalOrders || 0, loaded: (db.orders || []).length };
+        if (hadFull && keep) {
+          /* عندنا نسخة كاملة على الجهاز: بندمج الجديد فيها ونخلص — من غير ما ننزّل 12 شهر تاني */
+          mergeOrders(keep);
+          db._partial = null;
+          db._custLite = null;
+          try { saveLocal(); idbSet('db', db); } catch (e) {}
+          snapSet();
+        } else {
+          db._partial = { total: res.totalOrders || 0, loaded: (db.orders || []).length };
+        }
       }
       else { pushNow(); }
       dataReady = true; dataLoading = false; dataFailed = false; cachedView = false;
+      bootMark('hot-done');
       if (db._custLite) loadCustomers();
       /* دور المستخدم من قائمة الفريق بيتحفظ على الجهاز عشان الفتح السريع يبقى بدور صح */
       try { var ca = currentAccount(); if (ca && ca.roles && ca.roles.length) { auth.user = ca; userSet(ca); } } catch (e1) {}
       renderAfterPull(wasCached);
-      loadRest();
+      if (db._partial) loadRest();
+      else if (refreshDue()) setTimeout(function () { loadRest(null, 1); }, 2500);   /* الشهور القديمة مرة كل 6 ساعات */
+      else fullAtSet();
       return;
     }
     if (res && res.error === 'unauthorized') {
