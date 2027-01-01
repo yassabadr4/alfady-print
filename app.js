@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3890';
+var BUILD_STAMP = 'v2027-01-01-3900';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1339,7 +1339,8 @@ function fullSave() {
 }
 function pushNow() {
   if (!dataReady) return;
-  if (staleCopy()) { syncNote('الحفظ متوقف — النسخة عندك قديمة، اعمل تحديث'); return; }
+  /* الحفظ العادي (سطر/سطر) شغال حتى لو النسخة ناقصة — لأنه ما بيبعتش حذف وهو ناقص.
+     الحاجز على الحفظ الكامل بس (ده اللي كان بيمسح الشهور). */
   if (db && db._isSeed) return;   /* بيانات تجريبية — مش بتترفع على المتجر أبدًا */
   if (!auth.token) return;
   if (!syncSnap) snapSet();
