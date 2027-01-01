@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3850';
+var BUILD_STAMP = 'v2027-01-01-3860';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1410,6 +1410,11 @@ function loadRest(cb, isRefresh) {
         if (!db._partial) db._partial = {};
         db._partial.failed = 1;   /* ما نمسحش العلامة — النسخة ناقصة والحفظ لازم يتوقف */
         render(); if (cb) cb(); return;
+      }
+      /* في التحديث الدوري: الشهر اللي رجع من السيرفر هو الحقيقة — أي طلبية اتشالت هناك تتشال هنا */
+      if (isRefresh && r.ym) {
+        var ymR = r.ym;
+        db.orders = (db.orders || []).filter(function (o) { return String(o.date || '').slice(0, 7) !== ymR; });
       }
       mergeOrders(r.orders || []);
       if (!isRefresh && db._partial) db._partial.loaded = (db.orders || []).length;
