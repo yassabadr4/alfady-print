@@ -962,7 +962,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3940';
+var BUILD_STAMP = 'v2027-01-01-3950';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1199,6 +1199,25 @@ function waLink(o, customText) {
 /* ------------------------------- المزامنة -------------------------------- */
 var pushTimer = null;
 var pushErr = '';
+/* حماية من حلقة إعادة محاولة: تباطؤ تدريجي + وقف بعد 5 فشل + منع نفس الطلب مرتين */
+var pushFails = 0, pushNextAt = 0, lastPushSig = '', lastPushAt = 0, pushStuck = false;
+function pushSig(str) { var h = 0; for (var i = 0; i < str.length; i++) { h = (h * 31 + str.charCodeAt(i)) | 0; } return String(h); }
+function pushFail(msg) {
+  pushFails++;
+  pushErr = msg || 'خطأ';
+  var wait = Math.min(120000, Math.pow(2, pushFails) * 2000);
+  pushNextAt = Date.now() + wait;
+  if (pushFails >= 5) pushStuck = true;
+  syncNote('تعذر الحفظ — هيعيد تاني بعد ' + Math.round(wait / 1000) + ' ثانية');
+  try { render(); } catch (e) {}
+}
+function pushOk() { pushFails = 0; pushNextAt = 0; pushStuck = false; pushErr = ''; lastPushSig = ''; }
+function pushBarHTML() {
+  if (!pushFails && !pushStuck) return '';
+  return '<div class="stale-bar"><b>مش قادر يحفظ على السيرفر</b>' +
+    '<span>' + esc(pushErr || 'خطأ') + (pushStuck ? ' · وقف المحاولة لحد ما تحدّث الصفحة' : ' · بيعيد المحاولة لوحده') + '</span>' +
+    '<button class="btn sm" data-act="retry-push">جرّب دلوقتي</button></div>';
+}
 function syncNote(msg) { var el = document.getElementById('sync-status'); if (el) el.textContent = msg; }
 /* قياس زمن الفتح: window.__bootT فيه الميلي ثانية لكل خطوة */
 var BOOT_T = { at: Date.now() };
@@ -1287,9 +1306,13 @@ function adoptServerDb(raw) {
   try { idbSet('dbAt', lastPullAt); } catch (e1) {}
   var afterFix = (db.settings && db.settings.importFix) || 0;
   if (afterFix !== beforeFix) {
-    syncSnap = { base: preBase, orders: {}, notif: {} };
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(pushNow, 1800);
+    /* مرة واحدة بس في الجلسة — قبل كده كان كل سحب بيجدول حفظ كامل تاني */
+    if (!window.__fixPushed) {
+      window.__fixPushed = 1;
+      syncSnap = { base: preBase, orders: {}, notif: {} };
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(pushNow, 1800);
+    }
   } else {
     snapSet();
   }
@@ -1377,15 +1400,26 @@ function pushNow() {
   (db.notifications || []).forEach(function (x) { if (!syncSnap.notif[x.id]) notif.push(x); });
   if (!upsert.length && !del.length && !notif.length) { syncNote('مفيش تغييرات'); return; }
   var payload = { upsert: upsert, del: del, notif: notif };
+  var sig = pushSig(JSON.stringify(payload));
+  if (pushStuck) { syncNote('الحفظ واقف — اضغط «جرّب دلوقتي»'); return; }
+  if (Date.now() < pushNextAt) { syncNote('استنى شوية وبعيد المحاولة…'); return; }
+  if (sig === lastPushSig && (Date.now() - lastPushAt) < 30000) { return; }   /* نفس الطلب بالظبط — مش بنبعته تاني */
+  lastPushSig = sig; lastPushAt = Date.now();
   var bytes = JSON.stringify(payload).length;
   lastPushBytes = bytes;
   try { window.__lastPushBytes = bytes; } catch (e) {}
   api('saveOrders', payload).then(function (r) {
     if (r && r.ok) {
-      pushErr = ''; snapSet();
+      pushOk(); snapSet();
       syncNote('محفوظ · ' + bytes + ' بايت · ' + new Date().toLocaleTimeString('ar-EG'));
-    } else { pushErr = (r && r.error) || 'خطأ'; syncNote('تعذر الحفظ على السيرفر: ' + pushErr); }
-  }).catch(function (e) { pushErr = e.message; syncNote('تعذر الحفظ: ' + e.message); });
+    } else if (r && r.conflict) {
+      /* تعارض إصدار: مفيش فايدة نعيد نفس الطلب — بنسحب نسخة السيرفر ونقول للمستخدم */
+      pushStuck = true; pushErr = r.error || 'حد تاني عدّل نفس الطلبية';
+      syncNote(pushErr);
+      try { toast('حد تاني عدّل نفس الطلبية — اعمل تحديث'); } catch (e2) {}
+      try { render(); } catch (e3) {}
+    } else { pushFail((r && r.error) || 'خطأ'); }
+  }).catch(function (e) { pushFail(e.message); });
 }
 /* دمج طلبيات جاية من السيرفر جوه القايمة الحالية (تحديث بالمطابقة، وإضافة الجديد) */
 function mergeOrders(list) {
@@ -1671,6 +1705,7 @@ function navHTML() {
   var un = unreadCount();
   var crumb = sideCrumb();
   return sideHTML() +
+    pushBarHTML() +
     staleBarHTML() +
     updateBarHTML() +
     '<header class="topbar">' +
@@ -5961,6 +5996,7 @@ function handleAct(act, el, ev) {
       }).catch(function (e) { authBusy = false; dataReady = true; dataLoading = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
+    case 'retry-push': { pushFails = 0; pushNextAt = 0; pushStuck = false; lastPushSig = ''; pushNow(); break; }
     case 'soft-reload': { try { location.reload(); } catch (e) {} break; }
     case 'hard-refresh': {
       try { localStorage.clear(); } catch (e) {}
