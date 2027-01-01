@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3870';
+var BUILD_STAMP = 'v2027-01-01-3880';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -2486,7 +2486,7 @@ function viewNotStarted() {
     var planTxt = (l.plan || []).map(stageName).join(' › ');
     return '<div class="qcard' + (o.rush ? ' rush' : '') + '">' +
       '<div class="qhead">' +
-        '<div class="qqty">' + money(l.qty) + (!qDone && qCan ? '<span class="qdot" title="الكمية لسه ما اتسجلتش"></span>' : '') + '</div>' +
+        '<div class="qqty">' + money(l.qty) + '</div>' +
         '<div class="qmain">' +
           '<b>' + esc(l.itemName) + '</b>' +
           '<i>' + (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
@@ -2566,7 +2566,7 @@ function viewStage(key) {
           : '<button class="btn" data-act="line-qty" data-id="' + l.id + '">الكمية</button>');
     return '<div class="qcard' + (late ? ' late' : '') + (o.rush ? ' rush' : '') + '">' +
       '<div class="qhead">' +
-        '<div class="qqty">' + money(l.qty) + '</div>' +
+        '<div class="qqty">' + money(l.qty) + (!qDone && qCan ? '<span class="qdot" title="الكمية لسه ما اتسجلتش"></span>' : '') + '</div>' +
         '<div class="qmain">' +
           '<b>' + esc(l.itemName) + '</b>' +
           '<i>' + (o.rush ? '<span class="badge rush">مستعجل</span> ' : '') + esc(c.name) + ' · <a class="olink" href="#/order/' + o.id + '">طلبية <span class="mono">' + o.no + '</span></a></i>' +
