@@ -915,6 +915,7 @@ var SCREEN_ROLES = {
   done: ['deliver'], custdel: ['deliver'], daysum: [], printrep: [], machrep: [], itemrep: [],
   close: [], closeprint: [], types: [], items: [], team: [], settings: [], mizimp: [], dirs: [], dir: [],
   cash: ['deliver'], paid: ['deliver'], printfollow: ['print'],
+  treasury: ['*'], expenses: ['*'],   /* TREASURY */
   notstarted: ['code']
 };
 var STAGE_ROLE = {
@@ -961,7 +962,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3910';
+var BUILD_STAMP = 'v2027-01-01-3930';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1264,7 +1265,7 @@ var lastPushBytes = 0;
 function basePartsOf(d) {
   return JSON.stringify({
     customers: d._custLite ? null : d.customers, items: d.items, team: d.team, settings: d.settings,
-    departments: d.departments, jobTypes: d.jobTypes
+    departments: d.departments, jobTypes: d.jobTypes, treasury: d.treasury || null   /* TREASURY */
   });
 }
 function snapParts() { return basePartsOf(db); }
@@ -1340,7 +1341,7 @@ function pushNow() {
     var oldBase = {};
     try { oldBase = JSON.parse(syncSnap.base) || {}; } catch (e) { oldBase = {}; }
     var bpay = { base: {} };
-    ['customers', 'items', 'team', 'departments', 'jobTypes'].forEach(function (k) {
+    ['customers', 'items', 'team', 'departments', 'jobTypes', 'treasury'].forEach(function (k) {   /* TREASURY */
       var nowList = db[k] || [], oldList = oldBase[k] || [];
       var oldIx = {};
       oldList.forEach(function (x) { oldIx[x.id] = JSON.stringify(x); });
@@ -1519,6 +1520,7 @@ function menuSheetHTML() {
   daily.push(['#/board', 'متابعة الشغل', '', 'board']);
   daily.push(['#/waiting', 'انتظار عميل', waitOpen().length ? String(waitOpen().length) : '', 'waiting']);
   daily.push(['#/cash', 'الخزنة والكاشير', '', 'cash']);
+  daily.push(['#/treasury', 'الوردية والمصاريف', '', 'cash']);   /* TREASURY */
   groups.push(['الشغل اليومي', daily]);
 
   var stages = [];
@@ -1798,6 +1800,8 @@ function render() {
     case 'mizimp': body = viewMizImport(); break;
     case 'team': body = viewTeam(); break;
     case 'settings': body = viewSettings(); break;
+    case 'treasury': body = viewTreasury(); break;   /* TREASURY */
+    case 'expenses': body = viewExpenses(); break;   /* TREASURY */
     case 'close': body = viewClose(); break;
     case 'closeprint': body = viewClosePrint(route.id); break;
     case 'workshop': body = viewWorkshop(); break;
@@ -2644,6 +2648,254 @@ function viewStage(key) {
       : '<div class="card"><div class="card-body empty">مفيش شغل واقف في المرحلة دي</div></div>');
 }
 
+
+/* ==================== الخزنة والمصاريف — قسم مستقل (TREASURY) ====================
+   بياناته في db.settings.treasury ومش بيلمس منطق الطلبيات/الدفع/المراحل.
+   عشان تشيله: امسح من هنا لآخر القسم + الأسطر المعلّمة TREASURY في render والمنيو.
+   ============================================================================= */
+
+  
+
+  var TCATS = [
+    { k: 'paper', n: 'ورق' },
+    { k: 'ink', n: 'حبر' },
+    { k: 'maint', n: 'صيانة' },
+    { k: 'daily', n: 'يوميات' },
+    { k: 'other', n: 'غير كده' }
+  ];
+
+  /* db.treasury = مصفوفة سجلات {id, kind:'shift'|'exp', ...} — عشان الدمج بالـid على السيرفر */
+  function tState() { if (!db.treasury || !(db.treasury instanceof Array)) db.treasury = []; return db.treasury; }
+  function tShifts() { return tState().filter(function (r) { return r.kind === 'shift'; }); }
+  function tExps() { return tState().filter(function (r) { return r.kind === 'exp'; }); }
+  function catName(k) {
+    for (var i = 0; i < TCATS.length; i++) if (TCATS[i].k === k) return TCATS[i].n;
+    return 'غير كده';
+  }
+  function tOpenShift() {
+    var s = tShifts();
+    for (var i = s.length - 1; i >= 0; i--) if (!s[i].closedAt) return s[i];
+    return null;
+  }
+  function tShiftFor(iso) {
+    var s = tShifts();
+    for (var i = 0; i < s.length; i++) if (s[i].date === iso) return s[i];
+    return null;
+  }
+  function tShiftExpenses(sh) {
+    if (!sh) return [];
+    return tExps().filter(function (e) { return e.shiftId === sh.id; });
+  }
+  function tExpensesOn(iso) {
+    return tExps().filter(function (e) { return isoLocal(e.at) === iso; });
+  }
+  function tSum(list) { var t = 0; list.forEach(function (x) { t += num(x.amount); }); return t; }
+  function tShiftIn(sh) {
+    /* داخل الوردية = تحصيلات الطلبيات + أي إيراد يدوي اتسجل في الخزنة */
+    var iso = sh.date, t = 0;
+    try { t += takingsOn(iso) || 0; } catch (e) {}
+    cashManual().forEach(function (c) { if (c.type !== 'out' && isoLocal(c.at) === iso) t += num(c.amount); });
+    return t;
+  }
+  function tShiftOut(sh) {
+    var iso = sh.date, t = tSum(tShiftExpenses(sh));
+    cashManual().forEach(function (c) { if (c.type === 'out' && isoLocal(c.at) === iso) t += num(c.amount); });
+    return t;
+  }
+  function tShiftExpected(sh) { return num(sh.opening) + tShiftIn(sh) - tShiftOut(sh); }
+
+  /* ------------------------------- الشاشات ------------------------------- */
+  function viewTreasury() {
+    var sh = tOpenShift();
+    var iso = todayISO();
+    var html = '';
+    if (sh) {
+      var exp = tShiftExpected(sh);
+      var closed = !!sh.closedAt;
+      html +=
+        '<div class="money-strip" style="margin-bottom:12px">' +
+          '<div><b>' + money(exp) + '</b><span>المتوقع في الدرج</span></div>' +
+          '<div><b>' + money(sh.opening) + '</b><span>رصيد افتتاحي</span></div>' +
+          '<div><b>' + money(tShiftIn(sh)) + '</b><span>داخل</span></div>' +
+          '<div><b>' + money(tShiftOut(sh)) + '</b><span>خارج</span></div>' +
+        '</div>' +
+        '<div class="sec" style="margin:0 0 8px"><h2>وردية ' + dmy(sh.date) + '</h2>' +
+          '<span class="sec-sub">' + esc(sh.by || '') + ' · ' + (closed ? 'مقفولة' : 'مفتوحة') + '</span></div>' +
+        '<div class="flex" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+          '<button class="btn primary" data-t-act="exp-add">+ تسجيل مصروف</button>' +
+          (!closed ? '<button class="btn" data-t-act="shift-close">تقفيل الوردية</button>' : '') +
+        '</div>' +
+        '<div class="sec" style="margin:0 0 8px"><h2>حركة الوردية</h2><span class="sec-sub">' + (tShiftExpenses(sh).length + ' مصروف') + '</span></div>' +
+        '<div class="stage-settings">' + (tMovementRows(sh) || '<div class="empty">مفيش حركة لسه</div>') + '</div>';
+      if (closed) {
+        html += '<div class="note" style="margin-top:12px">الوردية اتقفلت · الفعلي ' + money(sh.counted) +
+          ' · الفرق ' + (isManager() ? money(num(sh.counted) - num(sh.expected)) : '—') + '</div>';
+      }
+    } else {
+      html += '<div class="card"><div class="card-body empty">مفيش وردية مفتوحة.<br>' +
+        '<button class="btn primary" style="margin-top:10px" data-t-act="shift-open">افتح وردية النهاردة</button></div></div>';
+    }
+    return '<div class="page-head"><div><h1>الخزنة</h1>' +
+        '<div class="sub">رصيد الوردية والمصاريف اللي خرجت منها</div></div>' +
+        '<div class="grow"></div><a class="btn sm" href="#/expenses">المصاريف</a></div>' + html;
+  }
+
+  function tMovementRows(sh) {
+    var rows = [];
+    tShiftExpenses(sh).forEach(function (e) {
+      rows.push({ at: e.at, t: 'out', name: catName(e.cat) + (e.note ? ' · ' + e.note : ''), amt: num(e.amount), by: e.by, del: e.id });
+    });
+    cashManual().forEach(function (c) {
+      if (isoLocal(c.at) !== sh.date) return;
+      if (c.type === 'out') return;   /* المصاريف بتتسجل من المصاريف */
+      rows.push({ at: c.at, t: 'in', name: c.note || 'إيراد', amt: num(c.amount), by: c.by });
+    });
+    rows.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    return rows.map(function (r) {
+      return '<div class="srow"><span class="srow-name">' + esc(r.name) +
+        '<i>' + dmyhm(r.at) + ' · ' + esc(r.by || '') + '</i></span>' +
+        '<b style="color:' + (r.t === 'out' ? '#b3261e' : 'inherit') + '">' + (r.t === 'out' ? '−' : '+') + money(r.amt) + '</b>' +
+        (r.del && isManager() ? '<button class="mini danger" data-t-act="exp-del" data-id="' + r.del + '">×</button>' : '') + '</div>';
+    }).join('');
+  }
+
+  function viewExpenses() {
+    var iso = todayISO();
+    var month = iso.slice(0, 7);
+    var today = tExpensesOn(iso);
+    var mon = tExps().filter(function (e) { return isoLocal(e.at).slice(0, 7) === month; });
+    var byCat = {};
+    mon.forEach(function (e) { byCat[e.cat || 'other'] = (byCat[e.cat || 'other'] || 0) + num(e.amount); });
+    var maxC = 0;
+    Object.keys(byCat).forEach(function (k) { if (byCat[k] > maxC) maxC = byCat[k]; });
+    var bars = TCATS.map(function (c) {
+      var v = byCat[c.k] || 0;
+      var w = maxC ? Math.round((v / maxC) * 100) : 0;
+      return '<div class="tbar"><span class="tbar-n">' + esc(c.n) + '</span>' +
+        '<span class="tbar-t"><i style="width:' + w + '%"></i></span>' +
+        '<b>' + money(v) + '</b></div>';
+    }).join('');
+    var list = tExps().slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); }).slice(0, 80).map(function (e) {
+      return '<div class="srow"><span class="srow-name">' + esc(catName(e.cat)) + (e.note ? ' · ' + esc(e.note) : '') +
+        '<i>' + dmyhm(e.at) + ' · ' + esc(e.by || '') + (e.standalone ? ' · مستقل' : ' · على الوردية') + '</i></span>' +
+        '<b style="color:#b3261e">−' + money(e.amount) + '</b>' +
+        (isManager() ? '<button class="mini danger" data-t-act="exp-del" data-id="' + e.id + '">×</button>' : '') + '</div>';
+    }).join('');
+    return '<div class="page-head"><div><h1>المصاريف</h1>' +
+        '<div class="sub">مصاريف الشهر والنهاردة</div></div>' +
+        '<div class="grow"></div><a class="btn sm" href="#/treasury">الخزنة</a></div>' +
+      '<div class="money-strip" style="margin-bottom:12px">' +
+        '<div><b>' + money(tSum(today)) + '</b><span>النهاردة</span></div>' +
+        '<div><b>' + money(tSum(mon)) + '</b><span>الشهر</span></div>' +
+        '<div><b>' + mon.length + '</b><span>عدد المصاريف</span></div>' +
+      '</div>' +
+      '<button class="btn primary wide" data-t-act="exp-add">+ تسجيل مصروف</button>' +
+      '<div class="sec" style="margin:16px 0 8px"><h2>توزيع البنود</h2><span class="sec-sub">الشهر ده</span></div>' +
+      '<div class="card"><div class="card-body">' + bars + '</div></div>' +
+      '<div class="sec" style="margin:16px 0 8px"><h2>قايمة المصاريف</h2><span class="sec-sub">' + tExps().length + '</span></div>' +
+      '<div class="stage-settings">' + (list || '<div class="empty">مفيش مصاريف مسجلة</div>') + '</div>';
+  }
+
+  /* -------------------------------- المودالات ------------------------------- */
+  function tExpModal() {
+    var sh = tOpenShift();
+    var opts = TCATS.map(function (c) { return '<option value="' + c.k + '">' + esc(c.n) + '</option>'; }).join('');
+    var body =
+      '<div class="entry-grid">' +
+        '<label class="fld"><span>المبلغ</span><input id="t-amt" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>' +
+        '<label class="fld"><span>البند</span><select id="t-cat" class="sel">' + opts + '</select></label>' +
+        '<label class="fld wide"><span>البيان</span><input id="t-note" placeholder="مثال: ورق A4 من المورد"></label>' +
+      '</div>' +
+      '<label class="fld wide" style="margin-top:10px;display:flex;gap:8px;align-items:center">' +
+        '<input id="t-standalone" type="checkbox" style="width:auto"' + (sh ? '' : ' checked') + '>' +
+        '<span style="margin:0">مصروف مستقل (مش على الوردية)</span></label>' +
+      '<div class="hint" style="margin-top:8px">' + (sh ? 'بيتسجل على وردية ' + dmy(sh.date) + ' وبيتخصم من الخزنة على طول.' : 'مفيش وردية مفتوحة — هيتسجل كمصروف مستقل.') + '</div>';
+    openModal('تسجيل مصروف', body,
+      '<button class="btn primary" data-t-act="exp-save">تسجيل</button>' +
+      '<button class="btn" data-t-act="t-close">إلغاء</button>');
+  }
+
+  function tOpenShiftModal() {
+    openModal('فتح وردية — ' + dmy(todayISO()),
+      '<div class="entry-grid">' +
+        '<label class="fld wide"><span>الرصيد الافتتاحي في الدرج</span><input id="t-open" type="number" step="any" min="0" inputmode="decimal" value="' + (tShiftFor(todayISO()) ? num(tShiftFor(todayISO()).opening) : 0) + '"></label>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:8px">اكتب اللي في الدرج دلوقتي — اللي بيفتح الوردية هو اللي بيكتبه.</div>',
+      '<button class="btn primary" data-t-act="shift-open-save">فتح الوردية</button>' +
+      '<button class="btn" data-t-act="t-close">إلغاء</button>');
+  }
+
+  function tCloseShiftModal() {
+    var sh = tOpenShift();
+    if (!sh) { toast('مفيش وردية مفتوحة'); return; }
+    var exp = tShiftExpected(sh);
+    openModal('تقفيل وردية ' + dmy(sh.date),
+      '<div class="money-strip" style="margin-bottom:12px">' +
+        '<div><b>' + money(exp) + '</b><span>المتوقع</span></div>' +
+        '<div><b>' + money(tShiftIn(sh)) + '</b><span>داخل</span></div>' +
+        '<div><b>' + money(tShiftOut(sh)) + '</b><span>خارج</span></div>' +
+      '</div>' +
+      '<div class="entry-grid">' +
+        '<label class="fld wide"><span>الفعلي في الدرج</span><input id="t-count" type="number" step="any" min="0" inputmode="decimal" value="' + exp + '"></label>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:8px">الفرق بيظهر للمدير بس في التقفيل.</div>',
+      '<button class="btn primary" data-t-act="shift-close-save">تقفيل</button>' +
+      '<button class="btn" data-t-act="t-close">إلغاء</button>');
+  }
+
+  /* -------------------------------- الأفعال -------------------------------- */
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('[data-t-act]');
+    if (!el) return;
+    var act = el.getAttribute('data-t-act');
+    var id = el.getAttribute('data-id') || '';
+    if (act === 'exp-add') { tExpModal(); return; }
+    if (act === 'shift-open') { tOpenShiftModal(); return; }
+    if (act === 'shift-close') { tCloseShiftModal(); return; }
+    if (act === 't-close') { closeModal(); return; }
+    if (act === 'shift-open-save') {
+      var amt = num(val('t-open'));
+      var iso = todayISO();
+      var sh = tShiftFor(iso);
+      if (sh) { sh.opening = amt; sh.by = userName(); }
+      else tState().push({ id: uid('sh-'), kind: 'shift', date: iso, opening: amt, by: userName(), at: Date.now(), closedAt: 0 });
+      save(); closeModal(); render(); toast('الوردية اتفتحت · الرصيد ' + money(amt));
+      return;
+    }
+    if (act === 'exp-save') {
+      var a = num(val('t-amt'));
+      if (a <= 0) { toast('اكتب مبلغ أكبر من صفر'); return; }
+      var sh2 = tOpenShift();
+      var standalone = !!(document.getElementById('t-standalone') || {}).checked || !sh2;
+      tState().push({
+        id: uid('ex-'), kind: 'exp', at: Date.now(), amount: a, cat: val('t-cat') || 'other',
+        note: val('t-note').trim(), by: userName(), standalone: standalone,
+        shiftId: standalone ? '' : (sh2 ? sh2.id : '')
+      });
+      save(); closeModal(); render(); toast('اتسجل مصروف ' + money(a));
+      return;
+    }
+    if (act === 'exp-del') {
+      if (!isManager()) { toast('الحذف للمدير بس'); return; }
+      db.treasury = tState().filter(function (e) { return e.id !== id; });
+      save(); render(); toast('اتشال');
+      return;
+    }
+    if (act === 'shift-close-save') {
+      var sh3 = tOpenShift();
+      if (!sh3) return;
+      var counted = num(val('t-count'));
+      sh3.expected = tShiftExpected(sh3);
+      sh3.counted = counted;
+      sh3.closedAt = Date.now();
+      sh3.closedBy = userName();
+      save(); closeModal(); render();
+      toast('الوردية اتقفلت · الفرق ' + (isManager() ? money(counted - sh3.expected) : 'بيظهر للمدير'));
+      return;
+    }
+  });
+
+  
 /* ------------------------------ متابعة الشغل ----------------------------- */
 var boardFilter = { stage: 'all', designer: 'all', q: '' };
 

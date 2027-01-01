@@ -933,3 +933,10 @@ table.tbl{min-width:100%}
 .upd-bar b{font-size:13px}
 .upd-bar span{color:#3b4f8a;font-size:12px}
 .upd-bar .btn{margin-inline-start:auto;background:#fff;border:1px solid #c7d2fe;color:#1e3a8a}
+
+/* المصاريف — توزيع البنود */
+.tbar{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px}
+.tbar-n{min-width:64px;color:#5b5348}
+.tbar-t{flex:1;height:10px;background:#efeae1;border-radius:6px;overflow:hidden}
+.tbar-t i{display:block;height:100%;background:#0f766e;border-radius:6px}
+.tbar b{min-width:70px;text-align:left;font-variant-numeric:tabular-nums}
