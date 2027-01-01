@@ -961,7 +961,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3880';
+var BUILD_STAMP = 'v2027-01-01-3890';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -1229,9 +1229,26 @@ function setServerTotal(n) {
 function dbOrdersN() { return (db && db.orders) ? db.orders.length : 0; }
 /* نسخة ناقصة = أقل من نص اللي على السيرفر، أو تحميل باقي الشهور فشل */
 function staleCopy() {
-  var t = serverTotal(), have = dbOrdersN();
+  /* أثناء تحميل باقي الشهور (بيحمّل) مش «نسخة قديمة» — البانر مايظهرش ولا الحفظ يتقفل */
+  if (db && db._partial && !db._partial.failed) return false;
   if (db && db._partial && db._partial.failed) return true;
+  var t = serverTotal(), have = dbOrdersN();
   return t > 0 && have > 0 && have < t * 0.5;
+}
+/* شريط النسخة الجديدة — إشعار بس، مش بيقفل حاجة */
+var newerBuild = '';
+function checkUpdate() {
+  try {
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.v && j.v !== BUILD_STAMP && j.v !== newerBuild) { newerBuild = j.v; render(); } })
+      .catch(function () {});
+  } catch (e) {}
+}
+function updateBarHTML() {
+  if (!newerBuild) return '';
+  return '<div class="upd-bar"><b>فيه نسخة جديدة (' + esc(newerBuild) + ')</b>' +
+    '<span>حدّث الصفحة عشان تشتغل على آخر نسخة</span>' +
+    '<button class="btn sm" data-act="soft-reload">تحديث</button></div>';
 }
 /* الحفظ الكامل ممنوع إلا لو النسخة كاملة ومطابقة للسيرفر */
 function fullSaveBlocked() {
@@ -1408,7 +1425,13 @@ function loadRest(cb, isRefresh) {
         restLoading = false;
         if (isRefresh) { syncNote('تعذر تحديث الشهور القديمة'); if (cb) cb(); return; }
         if (!db._partial) db._partial = {};
-        db._partial.failed = 1;   /* ما نمسحش العلامة — النسخة ناقصة والحفظ لازم يتوقف */
+        db._partial.tries = (db._partial.tries || 0) + 1;
+        if (db._partial.tries <= 2) {   /* جرّب تاني مرتين قبل ما نقول النسخة قديمة */
+          restLoading = false;
+          setTimeout(function () { loadRest(cb); }, db._partial.tries * 4000);
+          return;
+        }
+        db._partial.failed = 1;
         render(); if (cb) cb(); return;
       }
       /* في التحديث الدوري: الشهر اللي رجع من السيرفر هو الحقيقة — أي طلبية اتشالت هناك تتشال هنا */
@@ -1655,6 +1678,7 @@ function navHTML() {
   var crumb = sideCrumb();
   return sideHTML() +
     staleBarHTML() +
+    updateBarHTML() +
     '<header class="topbar">' +
       '<div class="topbar-row">' +
         '<button class="icon-btn menu-btn" data-act="menu-open" aria-label="القائمة" title="القائمة">' +
@@ -5691,6 +5715,7 @@ function handleAct(act, el, ev) {
       }).catch(function (e) { authBusy = false; dataReady = true; dataLoading = false; loginErr = 'تعذر الاتصال بالسيرفر — اتأكد من النت وجرّب تاني'; render(); });
       break;
     }
+    case 'soft-reload': { try { location.reload(); } catch (e) {} break; }
     case 'hard-refresh': {
       try { localStorage.clear(); } catch (e) {}
       try { indexedDB.deleteDatabase('alfady'); } catch (e) {}
@@ -6327,6 +6352,7 @@ function checkForUpdate() {
     .catch(function () {});
 }
 function boot() {
+  setTimeout(checkUpdate, 3000);
   auth.token = tokenGet();
   if (auth.token) auth.user = userGet();
   if (!auth.token) {
