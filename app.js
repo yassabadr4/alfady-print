@@ -962,7 +962,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-01-3950';
+var BUILD_STAMP = 'v2027-01-02-3960';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4637,6 +4637,10 @@ function recordModal(lineId) {
       (st === 'press' ? '<label class="fld wide"><span>مكان الكبس</span><select id="m-place">' +
         '<option value="داخلي">داخلي</option><option value="خارجي">خارجي</option><option value="بالمصنع">بالمصنع</option></select></label>' : '') +
       '<label class="fld wide"><span>ملاحظات</span><input id="m-note" placeholder="أي ملاحظة على التنفيذ"></label>' +
+      /* الكمية الفعلية اختيارية — لو فاضية مفيش أي تسجيل (TREASURY-QTY) */
+      '<label class="fld"><span>المُنتج فعليًا (اختياري)</span><input id="m-made" type="number" step="any" min="0" inputmode="decimal" value="' + ((l.qtyLog && l.qtyLog[st] && l.qtyLog[st].made != null) ? l.qtyLog[st].made : '') + '" placeholder="اختياري"></label>' +
+      '<label class="fld"><span>الصالح (اختياري)</span><input id="m-good" type="number" step="any" min="0" inputmode="decimal" value="' + ((l.qtyLog && l.qtyLog[st] && l.qtyLog[st].good != null) ? l.qtyLog[st].good : '') + '" placeholder="اختياري"></label>' +
+      '<label class="fld wide"><span>سبب الهالك (اختياري)</span><input id="m-waste" value="' + esc((l.qtyLog && l.qtyLog[st] && l.qtyLog[st].note) ? l.qtyLog[st].note : '') + '" placeholder="مثال: عيب بودرة"></label>' +
       (st === 'design'
         ? '<label class="fld wide"><span>صورة التصميم (مطلوبة عشان السطر يروح للطباعة)</span>' +
           '<input id="m-image" type="file" accept="image/*" data-act="m-image"></label>' +
@@ -5374,6 +5378,18 @@ function handleAct(act, el, ev) {
         if (!l.versions) l.versions = [];
         l.versions.push({ at: Date.now(), by: val('m-by') || userName(), img: img, note: val('m-note') || '' });
         modalImage = null;
+      }
+      /* كمية المرحلة: اختيارية، سطر واحد لكل مرحلة، ومابتتكتبش لو فاضية أو زي اللي متسجل */
+      var madeV = val('m-made'), goodV = val('m-good'), wasteV = val('m-waste');
+      if (madeV !== '' || goodV !== '' || wasteV !== '') {
+        var madeN = madeV !== '' ? num(madeV) : (goodV !== '' ? num(goodV) : 0);
+        var goodN = goodV !== '' ? num(goodV) : madeN;
+        if (goodN > madeN) goodN = madeN;
+        var prevQ = (l.qtyLog || {})[stage] || null;
+        if (!prevQ || num(prevQ.made) !== madeN || num(prevQ.good) !== goodN || String(prevQ.note || '') !== String(wasteV || '')) {
+          l.qtyLog = l.qtyLog || {};
+          l.qtyLog[stage] = { made: madeN, good: goodN, note: wasteV || '', at: Date.now(), by: userName() };
+        }
       }
       if (!l.history) l.history = [];
       if (!l.versions) l.versions = [];
