@@ -962,7 +962,7 @@ function viewAs() {
   return db.settings.viewAs || 'all';
 }
 var DATA_TRUTH = 'البيانات محفوظة على سيرفر جوجل في حساب المحل، ومحمية بتسجيل الدخول. الجهاز بيحتفظ بنسخة يشتغل عليها من غير نت.';
-var BUILD_STAMP = 'v2027-01-02-3960';
+var BUILD_STAMP = 'v2027-01-02-3970';
 function loginHTML(err) {
   var busy = !!authBusy;
   return '<div class="login">' +
@@ -4684,8 +4684,8 @@ function qtyModal(lineId) {
   openModal('الكمية الفعلية — سجّل منتج/صالح/هالك · ' + (STAGE[st] ? STAGE[st].name : ''),
     '<div class="note">المطلوب: <b>' + money(l.qty) + '</b> · الصنف: ' + esc(l.itemName || '') + ' · طلبية ' + o.no + '</div>' +
     '<div class="entry-grid">' +
-      '<label class="fld"><span>المُنتج فعليًا</span><input id="qa-made" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.made != null ? rec.made : num(l.qty)) + '"></label>' +
-      '<label class="fld"><span>الصالح</span><input id="qa-good" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.good != null ? rec.good : num(l.qty)) + '"></label>' +
+      '<label class="fld"><span>المُنتج فعليًا</span><input id="qa-made" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.made != null ? rec.made : '') + '" placeholder="اكتب المُنتج"></label>' +
+      '<label class="fld"><span>الصالح</span><input id="qa-good" type="number" step="any" min="0" inputmode="decimal"' + dis + ' value="' + (rec.good != null ? rec.good : '') + '" placeholder="زي المُنتج"></label>' +
       '<label class="fld wide"><span>سبب الهالك</span><input id="qa-note"' + dis + ' value="' + esc(rec.note || '') + '" placeholder="مثال: عيب بودرة / فوم"></label>' +
     '</div>' +
     (ro ? '<div class="hint" style="margin-top:8px">تسجيل الكميات لصاحب المرحلة أو الاستقبال أو المدير — انت بتشوفها بس.</div>' : ''),
@@ -5660,7 +5660,10 @@ function handleAct(act, el, ev) {
       if (!ownsStage(lq)) { toast('تسجيل الكميات لصاحب المرحلة أو الاستقبال أو المدير'); return; }
       var ownQ = ownedStages(lq);
       var stq = ownQ.length ? ownQ[0] : (currentStage(lq) || (lq.plan && lq.plan[lq.stageIdx]) || '');
-      var made = num(val('qa-made')), good = num(val('qa-good'));
+      var madeVq = val('qa-made'), goodVq = val('qa-good');
+      if (madeVq === '' && goodVq === '') { toast('اكتب المُنتج فعليًا الأول'); return; }
+      var made = madeVq !== '' ? num(madeVq) : num(goodVq);
+      var good = goodVq !== '' ? num(goodVq) : made;
       if (good > made) { toast('الصالح أكبر من المُنتج — راجع الأرقام'); return; }
       lq.qtyLog = lq.qtyLog || {};
       lq.qtyLog[stq] = { made: made, good: good, note: val('qa-note').trim(), at: Date.now(), by: userName() };
@@ -6505,6 +6508,18 @@ document.addEventListener('change', function (ev) {
     };
     reader.readAsText(file);
   }
+});
+
+/* QTY-FOLLOW: «الصالح» يتبع «المُنتج فعليًا» لحد ما الموظف يلمس خانة الصالح بإيده */
+document.addEventListener('input', function (ev) {
+  var t = ev.target; if (!t || !t.id) return;
+  var mirrorTo = { 'm-made': 'm-good', 'qa-made': 'qa-good' };
+  if (mirrorTo[t.id]) {
+    var g = document.getElementById(mirrorTo[t.id]);
+    if (g && !g.getAttribute('data-touched')) g.value = t.value;
+    return;
+  }
+  if (t.id === 'm-good' || t.id === 'qa-good') t.setAttribute('data-touched', '1');
 });
 
 document.addEventListener('input', function (ev) {
